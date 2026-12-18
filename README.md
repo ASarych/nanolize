@@ -113,7 +113,7 @@ mkdir -p ~/.local/bin && ln -sf ~/.local/share/nanolize/venv/bin/nanolize ~/.loc
 ## Examples
 
 - **General repositories**: 23 repositories rewritten by *nanolize* across Python, C++, C, Rust, Go, JavaScript, and TypeScript, averaging **45.3% fewer tokens** across 9 full-repo Python benchmarks and **58.8% fewer source tokens** across 14 multi-language repos, with **1,318/1,318** frozen behavior checks passing. Browse the repos under [`github.com/nanolize`](https://github.com/nanolize) and side-by-side demos on the [project page](https://nvlabs.github.io/nanolize/#repos).
-- **Code2Video**: Across 23 side-by-side procedural video comparisons (without vs. with *nano-skill*), runs average **51.4% smaller code**, **68.7% fewer session tokens**, and **53.2% lower cost**. Explore the rendered videos, briefs, and metrics on the [Code2Video page](https://nanolize.github.io/nanolize-code2video-page/).
+- **Code2Video**: Across 23 side-by-side procedural video comparisons (without vs. with *nano-skill*), runs average **51.4% smaller code**, **68.7% fewer session tokens**, and **53.2% lower cost**. Browse the source code under [`nanolize/code2video-nano`](https://github.com/nanolize/code2video-nano) and side-by-side videos on the [Code2Video page](https://nanolize.github.io/nanolize-code2video-page/).
 
 ## Documentation
 
