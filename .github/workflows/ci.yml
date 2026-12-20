@@ -23,9 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.11", "3.13"]
-        # A pull request runs the unit tests as shards, one job and one process each; main (and a
-        # run started by hand) runs them whole in one process, which stays the reference.
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]' || '["whole"]') }}
+        # Pull requests and pushes to main run the unit tests as shards, one job and one process
+        # each (a single whole run on Python 3.13 hits GitHub's 6h timeout); a manual run still
+        # runs them whole in one process.
+        shard: ${{ fromJSON(github.event_name != 'workflow_dispatch' && '["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]' || '["whole"]') }}
     env:
       # What does not depend on the shard runs once for each Python.
       ONCE: ${{ matrix.shard == 'whole' || startsWith(matrix.shard, '1/') }}
