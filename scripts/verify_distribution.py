@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -17,6 +18,7 @@ import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_PLUGIN_BYTES = 32 * 1024 * 1024
@@ -47,7 +49,7 @@ def extract_plugin(archive_path, destination):
                 raise ValueError("Plugin contains an unsafe or duplicate archive path")
             names.add(name)
             canonical_names.add(canonical)
-        required = {".antigravity-plugin/plugin.json", "mcp_config.json",
+        required = {".agents/plugins/marketplace.json", ".antigravity-plugin/plugin.json", "mcp_config.json",
                     "package.json", ".pi/extensions/nanolize.ts",
                     ".codex-plugin/plugin.json", ".codex-plugin/mcp.json",
                     ".claude-plugin/plugin.json", "src/skills/simplify-code/SKILL.md",
@@ -57,7 +59,236 @@ def extract_plugin(archive_path, destination):
         if archive.testzip() is not None:
             raise ValueError("Plugin archive CRC validation failed")
         archive.extractall(destination)
+    check_plugin_links(destination)
     return names
+
+
+_BQ_PREFIX = re.compile(r"^[ \t]{0,3}(?:>[ \t]?)+")
+_FENCE_OPEN = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+_REF_DEF = re.compile(
+    r"^[ \t]{0,3}\[([^\]]+)\]:[ \t]*(?:<([^>\n]+)>|([^\s]+))"
+    r"(?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?[ \t]*$"
+)
+
+
+def _code_span_end(text, start):
+    """If ``text[start:]`` begins a CommonMark inline code span, return the index after it; else None."""
+    n = len(text)
+    end = start
+    while end < n and text[end] == "`":
+        end += 1
+    ticks = end - start
+    pos = end
+    while pos < n:
+        if text[pos] == "`":
+            run = pos
+            while run < n and text[run] == "`":
+                run += 1
+            if run - pos == ticks:
+                return run
+            pos = run
+        else:
+            pos += 1
+    return None
+
+
+def _bracket_end(text, open_idx):
+    """Return index of matching ``]`` for ``text[open_idx] == '['`` respecting escapes and code spans."""
+    depth, i, n = 1, open_idx + 1, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "`":
+            after = _code_span_end(text, i)
+            i = after if after is not None else i + 1
+            continue
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+def _parse_inline_dest(text, paren_idx):
+    """Parse ``(dest "optional title")`` starting at ``text[paren_idx] == '('``; return ``(dest, next_idx)`` or None."""
+    n = len(text)
+    i = paren_idx + 1
+    while i < n and text[i] in " \t\n":
+        i += 1
+    if i >= n:
+        return None
+    if text[i] == ")":
+        return "", i + 1
+    if text[i] == "<":
+        i += 1
+        buf = []
+        while i < n and text[i] not in ">\n":
+            if text[i] == "\\" and i + 1 < n:
+                i += 1
+            buf.append(text[i])
+            i += 1
+        if i >= n or text[i] != ">":
+            return None
+        dest = "".join(buf)
+        i += 1
+    else:
+        buf, depth = [], 0
+        while i < n and text[i] not in " \t\n":
+            ch = text[i]
+            if ch == "\\" and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == "(":
+                depth += 1
+                buf.append(ch)
+            elif ch == ")":
+                if depth == 0:
+                    return "".join(buf), i + 1
+                depth -= 1
+                buf.append(ch)
+            else:
+                buf.append(ch)
+            i += 1
+        dest = "".join(buf)
+    while i < n and text[i] in " \t\n":
+        i += 1
+    if i < n and text[i] == ")":
+        return dest, i + 1
+    if i < n and text[i] in "\"'(":
+        closer = ")" if text[i] == "(" else text[i]
+        i += 1
+        while i < n and text[i] != closer:
+            if text[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            i += 1
+        if i >= n:
+            return None
+        i += 1
+        while i < n and text[i] in " \t\n":
+            i += 1
+        if i < n and text[i] == ")":
+            return dest, i + 1
+    return None
+
+
+def _markdown_targets(text):
+    """Yield link and image destinations from CommonMark text without third-party dependencies."""
+    kept_lines, refs = [], {}
+    fence_char, fence_len, in_paragraph = None, 0, False
+    for raw_line in text.splitlines():
+        stripped = _BQ_PREFIX.sub("", raw_line)
+        if fence_char is not None:
+            close_m = re.match(r"^[ \t]{0,3}(" + re.escape(fence_char) + r"{3,})[ \t]*$", stripped)
+            if close_m and len(close_m.group(1)) >= fence_len:
+                fence_char, fence_len = None, 0
+            continue
+        open_m = _FENCE_OPEN.match(stripped)
+        if open_m and ("`" not in open_m.group(2) or open_m.group(1)[0] != "`"):
+            fence_char, fence_len, in_paragraph = open_m.group(1)[0], len(open_m.group(1)), False
+            continue
+        if not stripped.strip():
+            in_paragraph = False
+            kept_lines.append("")
+            continue
+        if not in_paragraph and (stripped.startswith("    ") or stripped.startswith("\t")):
+            continue
+        if not in_paragraph:
+            ref_m = _REF_DEF.match(stripped)
+            if ref_m:
+                label = " ".join(ref_m.group(1).strip().split()).casefold()
+                refs[label] = ref_m.group(2) if ref_m.group(2) is not None else ref_m.group(3)
+                continue
+        in_paragraph = not stripped.lstrip().startswith("#")
+        kept_lines.append(stripped)
+
+    def scan(segment):
+        i, n = 0, len(segment)
+        while i < n:
+            ch = segment[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "`":
+                after = _code_span_end(segment, i)
+                if after is not None:
+                    i = after
+                else:
+                    while i < n and segment[i] == "`":
+                        i += 1
+                continue
+            if ch == "!" and i + 1 < n and segment[i + 1] == "[":
+                open_b = i + 1
+            elif ch == "[":
+                open_b = i
+            else:
+                i += 1
+                continue
+            close_b = _bracket_end(segment, open_b)
+            if close_b is None:
+                i = open_b + 1
+                continue
+            label_text = segment[open_b + 1:close_b]
+            yield from scan(label_text)
+            nxt = close_b + 1
+            if nxt < n and segment[nxt] == "(":
+                parsed = _parse_inline_dest(segment, nxt)
+                if parsed is not None:
+                    yield parsed[0]
+                    i = parsed[1]
+                    continue
+            if nxt < n and segment[nxt] == "[":
+                ref_close = _bracket_end(segment, nxt)
+                if ref_close is not None:
+                    ref_raw = segment[nxt + 1:ref_close].strip() or label_text.strip()
+                    key = " ".join(ref_raw.split()).casefold()
+                    if key in refs:
+                        yield refs[key]
+                    i = ref_close + 1
+                    continue
+            key = " ".join(label_text.strip().split()).casefold()
+            if key in refs:
+                yield refs[key]
+            i = close_b + 1
+
+    yield from scan("\n".join(kept_lines))
+
+
+def check_plugin_links(unpacked):
+    """Verify relative Markdown links in packaged skills and docs resolve inside the plugin."""
+    root = Path(unpacked).resolve()
+    missing = []
+    for folder, skip_src in (("src/skills", False), ("docs", True)):
+        base = root / folder
+        if not base.is_dir():
+            continue
+        for md in sorted(base.rglob("*.md")):
+            for raw in _markdown_targets(md.read_text(encoding="utf-8")):
+                raw = raw.strip()
+                parsed = urlsplit(raw)
+                if parsed.scheme or parsed.netloc or raw.startswith(("/", "mailto:", "data:")):
+                    continue
+                target = unquote(parsed.path).strip()
+                if not target:
+                    continue
+                resolved = (md.parent / target).resolve()
+                if not resolved.is_relative_to(root):
+                    missing.append((md.relative_to(root).as_posix(), target))
+                    continue
+                rel = resolved.relative_to(root).as_posix()
+                if skip_src and (rel == "src" or rel.startswith("src/")):
+                    continue
+                if not resolved.exists():
+                    missing.append((md.relative_to(root).as_posix(), target))
+    if missing:
+        sample = ", ".join(f"{src} -> {dst}" for src, dst in missing[:5])
+        raise ValueError(f"Plugin archive has {len(missing)} broken relative Markdown link(s): {sample}")
 
 
 def clean_environment(python):

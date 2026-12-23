@@ -21,7 +21,7 @@ from nanolize.capability_verification import capture_capability_baseline, verify
 from nanolize.cli import main
 from nanolize.obligations import build_obligation_ledger
 from nanolize.public_view import render_public_preview
-from nanolize.report_site import build_report_data, write_report_site
+from nanolize.report_site import _check_coverage, build_report_data, write_report_site
 from nanolize.viewer import write_capability_view
 from test_public_view import EXPIRY, PERFORMANCE_PRIVATE, embedded_payload, performance_record, performance_summary
 
@@ -80,6 +80,41 @@ class ReportSiteTests(unittest.TestCase):
         elif final != initial:
             (self.root / "old_core.py").write_text("def value():\n    return " + str(final) + "\n")
         return verify_capability_scope(self.root, baseline["baseline_path"], allow_execution=True)
+
+    def test_report_summarizes_frozen_checks_once_even_when_shared(self):
+        report = build_report_data(self.root, self.verify(), mapping=self.mapping)
+        self.assertEqual(report["summary"]["check_coverage"], {
+            "passed": 1, "failed": 0, "not_run": 0, "inconclusive": 0, "out_of_scope": 0,
+        })
+
+    def test_check_coverage_separates_missing_regressed_and_excluded_checks(self):
+        plan = {
+            "retained": [{"name": name} for name in (
+                "passing", "exit-status-criterion", "regressed", "partial-baseline-regressed",
+                "forged-mark-regressed", "unrecorded", "skipped", "timeout", "set-aside",
+            )],
+            "retired": [{"name": "retired"}],
+            "needs_adaptation": [{"name": "adaptation"}],
+        }
+        records = {
+            "passing": {"status": "passed", "baseline_status": "passed", "candidate_status": "passed"},
+            "exit-status-criterion": {
+                "status": "unverified", "baseline_status": "passed", "candidate_status": "passed",
+                "not_criterion": "unstable_output_on_original",
+            },
+            "regressed": {"status": "regressed", "baseline_status": "passed", "candidate_status": "passed"},
+            "partial-baseline-regressed": {"status": "regressed", "baseline_status": "failed", "candidate_status": "failed"},
+            "forged-mark-regressed": {
+                "status": "regressed", "baseline_status": "passed", "candidate_status": "failed",
+                "not_criterion": "failed_on_original",
+            },
+            "skipped": {"status": "not_run", "baseline_status": "passed", "candidate_status": "not_run"},
+            "timeout": {"status": "unverified", "baseline_status": "passed", "candidate_status": "timeout"},
+            "set-aside": {"status": "preexisting_failure", "not_criterion": "failed_on_original"},
+        }
+        self.assertEqual(_check_coverage(plan, records), {
+            "passed": 2, "failed": 3, "not_run": 2, "inconclusive": 1, "out_of_scope": 3,
+        })
 
     def test_token_report_counts_global_configuration_and_keeps_module_source_separate(self):
         (self.root / "settings.toml").write_text("mode = 'old'\n")

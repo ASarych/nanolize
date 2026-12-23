@@ -3,6 +3,7 @@
 
 """A candidate learns which imports of the frozen checks it cannot satisfy before any check runs."""
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -57,6 +58,70 @@ class StaticImportTests(unittest.TestCase):
         self.write("pkg/boxes.py", "import os\nclass Boxes: pass\nMODE, = (1,)\ntry:\n    fast = 1\nexcept ImportError:\n    fast = None\n")
         wanted = [("pkg.boxes", True, False)] + [("pkg.boxes." + name, False, False) for name in ("Boxes", "MODE", "fast", "os", "pairwise_iou")]
         self.assertEqual(self.missing(evidence(*wanted))[0], [{"module": "pkg.boxes", "names": ["pairwise_iou"], "checks": ["unit"]}])
+
+    @unittest.skipUnless(sys.version_info >= (3, 12), "the type statement needs Python 3.12")
+    def test_a_type_statement_binds_its_name(self):
+        # Before: `type Vector = ...` bound nothing, so a check's `from pkg.geometry import Vector` was
+        # reported as missing from a candidate that defines it, and graph_contract missed it too.
+        from nanolize import graph_contract
+        self.write("pkg/__init__.py")
+        self.write("pkg/geometry.py", (
+            "from typing import TYPE_CHECKING\n"
+            "type Vector = list[float]\n"
+            "match [1, 2]:\n"
+            "    case [Axis, *Rest]:\n"
+            "        type Matrix = list[Vector]\n"
+            "if TYPE_CHECKING:\n"
+            "    type OnlyTyping = int\n"
+        ))
+        wanted = [("pkg.geometry", True, False)] + [
+            ("pkg.geometry." + name, False, False) for name in ("Vector", "Matrix", "Axis", "Rest", "Tensor")
+        ]
+        self.assertEqual(self.missing(evidence(*wanted))[0], [{"module": "pkg.geometry", "names": ["Tensor"], "checks": ["unit"]}])
+        sources = {}
+        bound = graph_contract.module_names(self.root, {"pkg/__init__.py", "pkg/geometry.py"}, sources=sources)
+        self.assertTrue({"Vector", "Matrix", "Axis", "Rest"} <= bound["pkg.geometry"])
+        mod = graph_contract._Module("pkg.geometry", "pkg/geometry.py", sources["pkg.geometry"][0], False)
+        self.assertTrue({"Vector", "Matrix", "Axis", "Rest"} <= set(mod.defined))
+        self.assertIn("OnlyTyping", mod.unbound)
+
+    def test_graph_contract_real_defs_override_placeholders_and_exclude_nested_type_checking(self):
+        from nanolize import graph_contract
+        manifest = {
+            "schema_version": 1, "name": "Probe", "goal": "Probe surface",
+            "capabilities": [{"id": "app", "label": "App", "required": True, "paths": ["mod.py"]}],
+            "checks": [],
+        }
+        self.write("mod.py", (
+            "from typing import TYPE_CHECKING\n"
+            "if TYPE_CHECKING:\n"
+            "    match [1]:\n"
+            "        case [phantom]: pass\n"
+            "match [1]:\n"
+            "    case [fn]:\n"
+            "        if TYPE_CHECKING:\n"
+            "            ghost = 1\n"
+            "def fn(a):\n"
+            "    return a\n"
+        ))
+        proposed = graph_contract.propose(self.root, manifest)
+        self.assertEqual(proposed["without_evidence"]["capabilities"], {"app": ["Public callable mod.fn(a)"]})
+        self.assertEqual(set(graph_contract.definitions(self.root, {"mod.py"}, ["mod.fn"])), {"mod.fn"})
+        if sys.version_info >= (3, 12):
+            self.write("mod.py", (
+                "from typing import TYPE_CHECKING\n"
+                "if TYPE_CHECKING:\n"
+                "    type Token = int\n"
+                "else:\n"
+                "    class Token:\n"
+                "        def run(self): pass\n"
+                "__all__ = ['Token']\n"
+            ))
+            proposed312 = graph_contract.propose(self.root, manifest)
+            self.assertEqual(proposed312["capabilities"]["app"],
+                             ["Public class mod.Token", "Public callable mod.Token.run(self)"])
+            self.assertEqual(set(graph_contract.definitions(self.root, {"mod.py"}, ["mod.Token", "mod.Token.run"])),
+                             {"mod.Token", "mod.Token.run"})
 
     def test_a_name_a_package_hands_out_counts_as_its_module(self):
         # The original had pkg/config.py; a candidate may fold it into the package and bind the name there.
