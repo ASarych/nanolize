@@ -667,8 +667,8 @@ The same texts under other settings, and long texts that are rarely read. `nanol
 | `author/feedback.json[a report that is not trusted]` | 2646 | `b979a1816c8b` |
 | `author/feedback.json[a candidate defect in a file of a compiled language]` | 3311 | `12a396c3ee76` |
 | `author/feedback.json[a candidate that was not built]` | 8821 | `69d5e4da2f0f` |
-| `author/selfcheck.py` | 42666 | `d31fc0ba61dd` |
-| `author/selfcheck.py for Node source` | 8301 | `fbe73efa1a96` |
+| `author/selfcheck.py` | 43963 | `4c42b283b7d7` |
+| `author/selfcheck.py for Node source` | 8326 | `c4a9b726060b` |
 
 ### Entries of the catalog no view shows
 
@@ -1016,8 +1016,8 @@ knowledge.py build_knowledge (20 characters, b277408898df, also read by controll
 **program** (3): a program handed over as a file.
 
 ````text
-author_selfcheck.py UNDELIVERED (3255 characters, e86147c03c6b): # The directories from which the save takes no file, by the names and the rule it reads them with. …
-author_selfcheck.py SCRIPT (39424 characters, 5508963542f4): """Check these drafts without running a test: python .nanolize-rewrite/selfcheck.py [--static] 1. …
+author_selfcheck.py UNDELIVERED (3280 characters, f30cc9c834fa): # The directories from which the save takes no file, by the names and the rule it reads them with. …
+author_selfcheck.py SCRIPT (40696 characters, 6429687a48de): """Check these drafts without running a test: python .nanolize-rewrite/selfcheck.py [--static] 1. …
 author_selfcheck.py SCRIPT_NODE (5059 characters, 16be8f43e9be): """Check these drafts' types without running a test: python .nanolize-rewrite/selfcheck.py Where this workspace holds a tsconfig.json at its top, an installed TypeScript (node_modules/typescript) and…
 ````
 
@@ -2448,7 +2448,7 @@ effort_check.py <module> (30 characters, 72f650106819): Acceptance check rejecte
 **program** (1): a program handed over as a file.
 
 ````text
-effort_check.py <source> (7531 characters, e57f11e83da0): the file's whole source
+effort_check.py <source> (7645 characters, 569d9eaca6e4): the file's whole source
 ````
 
 <a id="test-challenger"></a>
@@ -2982,9 +2982,9 @@ graph_contract.py STATED_ATTRIBUTE (83 characters, fde9d70a419a, also read by au
 **program** (4): a program handed over as a file.
 
 ````text
-design_static.py <source> (117073 characters, c482d1183976): the file's whole source
-design_static_es.py <source> (83565 characters, e26defa76553): the file's whole source
-es_modules.py <source> (85644 characters, bd8278ef4437): the file's whole source
+design_static.py <source> (117187 characters, f26df6bc2537): the file's whole source
+design_static_es.py <source> (83679 characters, d6d312e6041b): the file's whole source
+es_modules.py <source> (85758 characters, 68e17fff31a1): the file's whole source
 leaf_test_design.py _draft_script (866 characters, 994a2d35dbb2): #!/bin/sh # Builds one designed file of this leaf against this copy of the project and runs it, as the harness does. …
 ````
 
@@ -3349,7 +3349,7 @@ shared.candidate_defect.checks_added_files (310 characters, 63111f06c0df): the d
 
 ### Texts in code
 
-1401 texts the code itself gives this role. `nanolize prompts show host` names each one's line.
+1405 texts the code itself gives this role. `nanolize prompts show host` names each one's line.
 
 **prompt part** (7): words the code adds to a prompt or a payload.
 
@@ -3782,7 +3782,7 @@ understanding.py _prepared (27 characters, 2c4b4eef04cd): The manifest has no ch
 understanding.py bind_understanding (53 characters, 31387ff94cfe): The index relates more than %d pairs of capabilities.
 ````
 
-**note** (539): a remark given with a payload or a result: how to read it, what to mind.
+**note** (543): a remark given with a payload or a result: how to read it, what to mind.
 
 ````text
 analysis.py coverage_limitations (205 characters, 0b25e79228b5): TypeScript and JavaScript source of a Node package (a package.json above it) is read for its imports alone (static_evidence.imports, import_risks); no symbol, registration or entrypoint of it is foun…
@@ -4076,10 +4076,14 @@ node_environment.py _own_file (92 characters, 46cd0300a1b5): {name} is a symboli
 node_environment.py _workspace_overrides (94 characters, c4bb644e293c): The overrides of pnpm-workspace.yaml are not one entry a line: this version does not read them
 node_environment.py _workspace_overrides (109 characters, d8921908bda9): An override of pnpm-workspace.yaml is not a name and a plain value on one line: this version does not read it
 node_environment.py _sources.inside (49 characters, 3accadfa69ad): {what} is a local path that leaves the repository
+node_environment.py _sources.inside (49 characters, 3accadfa69ad): {what} is a local path that leaves the repository
 node_environment.py _sources (23 characters, fa6ac99296da): The dependency %s of %s
 node_environment.py _sources (111 characters, ace3d05fbb97): {what} is a local path that is no directory of the repository with a package.json (an archive is not supported)
 node_environment.py _sources (54 characters, e6e25446ffc2): The lock file {lock} is larger than this version reads
 node_environment.py _sources (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
+node_environment.py _sources.walk_v1 (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
+node_environment.py _sources.walk_v1 (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
+node_environment.py _sources.walk_v1 (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
 node_environment.py _sources (34 characters, 2bc4dd3c5090): The local path %s of the lock file
 node_environment.py _sources (61 characters, 78946635f0e1): {what} cannot be placed inside the repository by this version
 node_environment.py _workspaces (46 characters, e76d6586bd14): The workspace pattern %r leaves the repository
@@ -4827,7 +4831,7 @@ help, an event of a job's record, a job tool's summary or refusal) and otherwise
 in `src/nanolize/prompt_text_readers.py`: the file, the function or constant, where needed the dictionary key or
 the first words.
 
-Listed above are the 1781 texts a model is given to act on. Not listed, because no reader was traced for them
+Listed above are the 1785 texts a model is given to act on. Not listed, because no reader was traced for them
 one by one (and not counted here, so that this page changes only when a listed text does): texts that only report
 a state or an outcome (events, messages of results and records), messages of exceptions, what only a person reads
 (command-line help, pages, reports) and what is no reader's text (patterns, embedded programs, names). Models do

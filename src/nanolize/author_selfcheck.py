@@ -102,7 +102,7 @@ UNDELIVERED = r'''
 # The directories from which the save takes no file, by the names and the rule it reads them with.
 NOT_COPIED = {".git", ".nanolize", ".lma", "graphify-out", ".codegraph", ".ua", ".understand-anything", ".venv", "venv",
               "env", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "dist", "build",
-              "vendor", ".next", ".tox", ".nox", "site-packages", "target", ".nanolize-rewrite"}
+              ".build", "DerivedData", "vendor", ".next", ".tox", ".nox", "site-packages", "target", ".nanolize-rewrite"}
 UNMEASURED = {"build", "dist", "env", "target", "vendor", ".next"}  # of those, the ones that may hold real source
 TOP_LEVEL_OUTPUT = {"build", "dist", "target", ".next"}             # at the top of the workspace: build output
 
@@ -471,9 +471,19 @@ def defined(tree):
                     target(item)
             elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
                 target(node.target)
+            elif isinstance(node, getattr(ast, "TypeAlias", ())):
+                names.add(node.name.id)
             elif isinstance(node, (ast.For, ast.AsyncFor)):
                 target(node.target)
                 visit(node.body + node.orelse)
+            elif isinstance(node, ast.Match):
+                for case in node.cases:
+                    for pattern in ast.walk(case.pattern):
+                        if isinstance(pattern, (ast.MatchAs, ast.MatchStar)) and pattern.name:
+                            names.add(pattern.name)
+                        elif isinstance(pattern, ast.MatchMapping) and pattern.rest:
+                            names.add(pattern.rest)
+                    visit(case.body)
             elif isinstance(node, (ast.With, ast.AsyncWith)):
                 for item in node.items:
                     if item.optional_vars is not None:
@@ -532,6 +542,15 @@ def declared(tree):
                 if prefix:  # a class body: what its handlers and its finally bind is the class's too
                     visit([item for handler in getattr(node, "handlers", []) for item in handler.body]
                           + getattr(node, "finalbody", []), prefix)
+            elif isinstance(node, ast.Match):
+                for case in node.cases:
+                    if prefix:
+                        for pattern in ast.walk(case.pattern):
+                            if isinstance(pattern, (ast.MatchAs, ast.MatchStar)) and pattern.name:
+                                found.setdefault(prefix + pattern.name, BOUND)
+                            elif isinstance(pattern, ast.MatchMapping) and pattern.rest:
+                                found.setdefault(prefix + pattern.rest, BOUND)
+                    visit(case.body, prefix)
             elif not prefix:
                 continue  # a module's other bindings are read by defined()
             elif isinstance(node, ast.Assign):
@@ -539,6 +558,8 @@ def declared(tree):
                     bind(target, prefix)
             elif isinstance(node, ast.AnnAssign) and node.value is not None:
                 bind(node.target, prefix)
+            elif isinstance(node, getattr(ast, "TypeAlias", ())):
+                found.setdefault(prefix + node.name.id, BOUND)
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 for alias in node.names:
                     if alias.name != "*":

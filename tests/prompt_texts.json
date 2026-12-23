@@ -2,7 +2,7 @@
  "texts": {
   "author": {
    "texts": 244,
-   "sha256": "2b46d966b7ad275b72ee6a47dc8c15f09d61a7ca35e6f981951dac82e4671323"
+   "sha256": "2f3d5f872c4efe361dbe38e2aee128ecf434bfefad5084570b113bda09666e01"
   },
   "controller": {
    "texts": 327,
@@ -18,7 +18,7 @@
   },
   "judge": {
    "texts": 16,
-   "sha256": "dcd37d5c7f8725b858628ca9673b9e67aab644d8acb8d181b73e1a29bae1873b"
+   "sha256": "d89a19a8779349d662c6d71de908bb7e2a0a7bcf4d5259a68ca04aee6034d71d"
   },
   "test_challenger": {
    "texts": 53,
@@ -26,7 +26,7 @@
   },
   "test_designer": {
    "texts": 155,
-   "sha256": "10d6e1a35253fe2335c756eb50cb39adb58927943d5e3aff5dbc7b5acb8c44b4"
+   "sha256": "d61cacc2a4c035e1f14b0f454888d416a54748b7024c87831b600283ecc70413"
   },
   "test_reviewer": {
    "texts": 19,
@@ -37,8 +37,8 @@
    "sha256": "90a1f0ce989f5d242bcaa9d5e4652c4f2b279b2b224776a5f65c6165271ef5f2"
   },
   "host": {
-   "texts": 1401,
-   "sha256": "d0fda2eb84784c9dafcff20957ad4e09930edfb21105a0dfc950216f8d2f1ce9"
+   "texts": 1405,
+   "sha256": "405d1d144da45b374b37e918cde6d1aeedab8f88f4999ad28ea3484660cc8729"
   },
   "unknown": {
    "texts": 9,

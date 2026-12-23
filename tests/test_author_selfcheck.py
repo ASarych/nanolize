@@ -98,6 +98,31 @@ class SelfCheckTests(unittest.TestCase):
                          ["Bar.dumps", "Bar.fallback", "Bar.first", "Bar.format_num", "Bar.format_size", "Bar.lock.acquire",
                           "Bar.pair", "Bar.rest", "Bar.status"])
 
+    @unittest.skipUnless(sys.version_info >= (3, 12), "the type statement needs Python 3.12")
+    def test_a_type_statement_binds_its_name_for_the_script_too(self):
+        author_selfcheck.install(
+            self.root,
+            evidence(("pkg.geometry", True, False), ("pkg.geometry.Vector", False, False),
+                     ("pkg.geometry.Tensor", False, False), ("pkg.geometry.Shape", False, False)),
+        )
+        self.knowledge(("pkg/geometry.py", ["Shape.Scalar()", "Shape.mode()", "Shape.draw(self)", "Shape.missing(self)"]))
+        self.write("pkg/__init__.py")
+        self.write("pkg/geometry.py", (
+            "type Vector = list[float]\n"
+            "class Shape:\n"
+            "    type Scalar = float\n"
+            "    match 1:\n"
+            "        case mode:\n"
+            "            def draw(self):\n"
+            "                return mode\n"
+        ))
+        code, report = self.run_check("--static")
+        diff = report["interface_differences"]
+        self.assertEqual(
+            (code, report["missing_imports"], diff["missing_names"], diff["changed_parameters"]),
+            (1, [{"module": "pkg.geometry", "names": ["Tensor"]}], [{"file": "pkg/geometry.py", "name": "Shape.missing"}], []),
+        )
+
     def test_the_script_reports_what_does_not_compile_and_what_is_missing_and_runs_no_code(self):
         self.assertEqual(author_selfcheck.install(self.root, evidence(
             ("pkg.boxes", True, False), ("pkg.boxes.Boxes", False, False), ("pkg.boxes.area", False, False),
@@ -252,6 +277,25 @@ class SelfCheckTests(unittest.TestCase):
                 {"file": "pkg/boxes.py", "name": "pairwise_iou", "registered": ["boxes1", "boxes2"],
                  "found": ["boxes1", "boxes2", "eps"]}]})
 
+    def test_module_match_bindings_are_available_to_imports(self):
+        names = ("first", "tail", "rest", "result", "local", "_")
+        wanted = evidence(("pkg", True, False), ("pkg.data", True, False),
+                          *(("pkg.data." + name, False, False) for name in names))
+        author_selfcheck.install(self.root, wanted)
+        self.write("pkg/__init__.py")
+        self.write("pkg/data.py", """match {"items": [1, 2]}:
+    case {"items": [first, *tail], **rest}:
+        result = first
+        def helper():
+            local = 1
+    case _:
+        pass
+""")
+        # A wildcard and a function-local binding are still absent at module scope.
+        missing = static_imports.missing_imports(wanted, self.root)[0]
+        self.assertEqual([item["names"] for item in missing], [["_", "local"]])
+        self.assertEqual(self.run_check()[1]["missing_imports"], [{"module": "pkg.data", "names": ["_", "local"]}])
+
     def test_a_src_layout_and_a_name_a_package_hands_out_count(self):
         author_selfcheck.install(self.root, evidence(("pkg", True, False), ("pkg.config", True, False)))
         self.write("src/pkg/__init__.py", "from ._merged import config\n")
@@ -338,6 +382,7 @@ class UndeliveredTests(unittest.TestCase):
     # Where a draft can lie: in directories of every kind the save knows, at the top and below it.
     PLACES = ("pkg/a.py", "vendor/lib.py", "pkg/vendor/deep/lib.py", "pkg/env/tool.py", "venv_like/env/tool.py",
               "pkg/build/made.py", "pkg/dist/made.js", "pkg/target/made.rs", "web/.next/page.js", "build/lib/made.py",
+              ".build/checkouts/vendor/lib.swift", "pkg/DerivedData/build/made.swift",
               "dist/made.js", "target/made.rs", ".next/page.js", "node_modules/dep/vendor/x.js", "pkg/__pycache__/a.pyc",
               ".venv/lib/build/x.py", "site-packages/dep/dist/x.py", "pkg/.nanolize-notes/build/x.py", "src/a.ts")
 

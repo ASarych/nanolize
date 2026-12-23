@@ -64,6 +64,7 @@ import shlex
 import shutil
 import tarfile
 import time
+import urllib.parse
 import urllib.request
 
 from . import ecosystems
@@ -169,7 +170,11 @@ _HOST = re.compile(r"https?://(?:[^/@\s\"']*@)?([A-Za-z0-9.-]+)")
 # Where a lock file that is not npm's says what a package is fetched from (yarn 1's ``resolved``, pnpm's
 # ``tarball``), and where it names a local path.
 _FETCHED_HOST = re.compile(r"""(?:\bresolved\s+"?|\btarball:\s*"?)https?://(?:[^/@\s"']*@)?([A-Za-z0-9.-]+)""")
-_LOCAL_LINE = re.compile(r"""(?<![A-Za-z0-9_-])(?:link|portal|file):([^\s"'#,}]+?)(?=::|[\s"'#,}]|$)""")
+_LOCAL_LINE = re.compile(
+    r"""(?:"[^"\n]*?(?<![A-Za-z0-9_-])(?:link|portal|file):([^"\n]+?)(?=::|")"""
+    r"""|'[^'\n]*?(?<![A-Za-z0-9_-])(?:link|portal|file):([^'\n]+?)(?=::|')"""
+    r"""|(?<![A-Za-z0-9_-])(?:link|portal|file):([^\s"'#,}]+?)(?=::|[\s"'#,}]|$))"""
+)
 # The part of a version after its three numbers (a pre-release, a build): a release of Node has none, and
 # against a release a comparator means the same without it.
 _PARTIAL = re.compile(r"v?(\d{1,6}|[xX*])(?:\.(\d{1,6}|[xX*]))?(?:\.(\d{1,6}|[xX*])(?:[-+][0-9A-Za-z.+-]{1,60})?)?\Z")
@@ -250,7 +255,7 @@ def _json(path, limit):
     try:
         if path.stat().st_size > limit:
             return {}, "it is larger than this version reads"
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):  # RecursionError: nested deeper than the parser goes
         return {}, "it does not parse as JSON"
     return (value, None) if isinstance(value, dict) else ({}, "it holds no object")
@@ -277,11 +282,14 @@ def _leaves(path):
 
 
 def _has_symlink_component(root, name):
-    """Whether ``name`` or any ancestor directory between ``root`` and ``root / name`` is a symbolic link."""
+    """Whether ``name`` or any ancestor directory between ``root`` and ``root / name`` is a symbolic link
+    (or uses an absolute/parent traversal segment)."""
     current = root
     for part in PurePosixPath(str(name).replace("\\", "/")).parts:
         if part in ("", "."):
             continue
+        if part in ("/", ".."):
+            return True
         current = current / part
         if current.is_symlink():
             return True
@@ -307,8 +315,10 @@ def _local_target(spec):
             target = spec[len(prefix):]
             return target[2:] if target.startswith("///") else target
     # A path of the home directory is ``~`` alone or ``~/…``: ``~5.4.5`` is a range of versions.
-    if spec.startswith(("./", "../", "/", "~/")) or spec in (".", "..", "~") or re.match(r"[A-Za-z]:[\\/]", spec):
-        return spec
+    for candidate in (spec, urllib.parse.unquote(spec)):
+        if (candidate.startswith(("./", "../", "/", "~/")) or candidate in (".", "..", "~")
+                or re.match(r"[A-Za-z]:[\\/]", candidate)):
+            return spec
     return None
 
 
@@ -338,6 +348,7 @@ def _workspace_overrides(root):
     them there), each a line ``name: spec`` below it. The file is read for that one table without a
     YAML parser: an entry that is more than a name and a plain value on one line is refused
     (ValueError), since what it overrides a dependency with cannot be read with certainty."""
+    _own_file(root, "pnpm-workspace.yaml")
     try:
         lines = (root / "pnpm-workspace.yaml").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
@@ -364,26 +375,56 @@ def _workspace_overrides(root):
     return found
 
 
+def _norm_local(target):
+    return os.path.normpath(urllib.parse.unquote(target).replace("\\", "/"))
+
+
+def _yarn_stanza_specs(line):
+    """For an unindented yarn.lock stanza header, return {(pkg, norm_local_target), ...} if every
+    selector on the header names a local path, else None."""
+    header = line.rstrip()
+    if not header.endswith(":"):
+        return None
+    specs = set()
+    for raw in header[:-1].split(","):
+        sel = raw.strip().strip("\"'").split("::locator=", 1)[0]
+        at = sel.find("@", 1)
+        if at <= 0:
+            return None
+        target = _local_target(sel[at + 1:])
+        if target is None:
+            return None
+        specs.add((sel[:at], _norm_local(target)))
+    return frozenset(specs) or None
+
+
 def _lock_locals(text, lock):
     """The local paths a lock file that is not npm's names, each as (the directory it is relative
-    to, or None where the file does not say, the path): pnpm's lock file names a workspace's own
-    under ``importers``, yarn's in the locator after the path; anything else is not placed."""
-    found, importer, inside = [], None, False
+    to, or None where the file does not say, the path, yarn stanza specs or None): pnpm's lock file
+    names a workspace's own under ``importers``, yarn's in the locator after the path; anything
+    else is placed only where its yarn stanza matches a manifest's declared local dependency."""
+    found, importer, inside, stanza_specs = [], None, False, None
     for line in text.splitlines():
         if lock == "pnpm-lock.yaml":
-            if not line.startswith((" ", "\t")) and line.strip():
-                inside, importer = line.startswith("importers:"), None
-            elif inside and (named := re.match(r"  (?:'([^']+)'|\"([^\"]+)\"|([^\s:'\"][^:]*)):\s*$", line)):
-                importer = next(part for part in named.groups() if part)
+            if not line.startswith((" ", "\t")) and line.strip() and not line.lstrip().startswith("#"):
+                inside, importer = line.split("#", 1)[0].strip() == "importers:", None
+            elif inside and (named := re.match(r"  (?:'([^']+)'|\"([^\"]+)\"|([^\s:'\"#][^:#]*?)):\s*(?:#.*)?$", line)):
+                importer = next(part for part in named.groups() if part).strip()
+            elif inside and re.match(r"  [^\s#]", line):
+                importer = None
+        elif lock == "yarn.lock":
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and not line.startswith((" ", "\t")):
+                stanza_specs = _yarn_stanza_specs(line)
         for match in _LOCAL_LINE.finditer(line):
-            target = match.group(1)
+            target = next(part for part in match.groups() if part is not None)
             if target.startswith("///"):
                 target = target[2:]
             place = importer if lock == "pnpm-lock.yaml" else None
             locator = re.search(r"::locator=[^\s\"']*?workspace%3A([^\s\"'&]*)", line)
             if locator:
                 place = re.sub(r"%2F", "/", locator.group(1), flags=re.I)
-            found.append((place, target))
+            found.append((place, target, stanza_specs if lock == "yarn.lock" else None))
     return found
 
 
@@ -404,16 +445,24 @@ def _sources(root, manifests, lock):
       version cannot place inside the repository is refused too, rather than passed.
     - ``other_hosts``: the hosts the lock file fetches packages from other than the public
       registry's (the addresses of its packages alone, not every address it mentions)."""
-    git, local, placed, entries, hosts = set(), [], set(), 0, set()
+    git, local, placed, declared_locals, declared_at_dir, entries, hosts = set(), [], set(), set(), set(), 0, set()
 
     def inside(directory, target, what):
         """The place of the local path ``target`` named from ``directory``, a path from the root; refused
         where it leaves the repository."""
-        written = target.replace("\\", "/")
-        place = os.path.normpath(os.path.join(directory or ".", written))
-        if (written.startswith(("/", "~/")) or written == "~" or re.match(r"[A-Za-z]:", written)
-                or place == ".." or place.startswith("../")):
+        base = (directory or ".").replace("\\", "/")
+        norm_base = os.path.normpath(base)
+        if ("\x00" in base or base.startswith(("/", "~/")) or base == "~" or re.match(r"[A-Za-z]:", base)
+                or norm_base == ".." or norm_base.startswith("../")):
             raise ValueError(what + " is a local path that leaves the repository")
+        decoded = urllib.parse.unquote(target)
+        for candidate in (target, decoded):
+            written = candidate.replace("\\", "/")
+            place = os.path.normpath(os.path.join(base, written))
+            if ("\x00" in written or written.startswith(("/", "~/")) or written == "~"
+                    or re.match(r"[A-Za-z]:", written) or place.startswith("/")
+                    or place == ".." or place.startswith("../")):
+                raise ValueError(what + " is a local path that leaves the repository")
         return place
 
     pending, seen = list(manifests), set()
@@ -423,7 +472,13 @@ def _sources(root, manifests, lock):
         if manifest in seen:
             continue
         seen.add(manifest)
-        data, _ = _json(root / manifest, 2 * 1024 * 1024)
+        manifest_file = root / manifest
+        if manifest_file.exists():
+            data, problem = _json(manifest_file, 2 * 1024 * 1024)
+            if problem:
+                raise ValueError("The manifest %s was not read: %s" % (manifest, problem))
+        else:
+            data = {}
         directory = str(PurePosixPath(manifest).parent)
         for name, spec in [*_specs(data), *(_workspace_overrides(root) if manifest == MANIFEST else [])]:
             target = _local_target(spec)
@@ -437,6 +492,9 @@ def _sources(root, manifests, lock):
                     raise ValueError(what + " is a local path that is no directory of the repository with a "
                                      "package.json (an archive is not supported)")
                 placed.add(place)
+                if name:
+                    declared_locals.add((name, _norm_local(target)))
+                    declared_at_dir.add((directory, name, _norm_local(target), place))
                 if place != "." and place not in local:
                     if len(local) >= MAX_WORKSPACES:
                         raise ValueError("More than %d local dependencies are not supported" % MAX_WORKSPACES)
@@ -455,7 +513,9 @@ def _sources(root, manifests, lock):
             text = ""
         packages = None
         if lock in MANAGERS["npm"]["locks"]:
-            data, _ = _json(root / lock, MAX_LOCK_BYTES)
+            data, problem = _json(root / lock, MAX_LOCK_BYTES)
+            if problem:
+                raise ValueError("The lock file %s was not read: %s" % (lock, problem))
             packages = data.get("packages") if isinstance(data.get("packages"), dict) else None
         if packages is not None:
             for key, entry in packages.items():
@@ -469,15 +529,64 @@ def _sources(root, manifests, lock):
                     git.add(key.rpartition("node_modules/")[2][:120])
                 elif (host := _HOST.match(resolved)):
                     hosts.add(host.group(1).lower())
-        else:  # another manager's lock file, or an old one of npm: its lines are read
+        elif lock in MANAGERS["npm"]["locks"]:  # npm lockfile v1: all file: paths are relative to the project root
+            def walk_v1(table, depth=0):
+                if table is None:
+                    return
+                if not isinstance(table, dict) or depth > 32:
+                    raise ValueError("The lock file %s was not read: invalid dependencies table" % lock)
+                for key, entry in table.items():
+                    if not isinstance(entry, dict):
+                        continue
+                    vval = entry.get("version")
+                    vtarget = _local_target(vval) if isinstance(vval, str) else None
+                    entry_place = (inside("", vtarget, "What the lock file gives for the package " + str(key)[:120])
+                                   if vtarget is not None else None)
+                    for field in ("version", "resolved", "from"):
+                        val = entry.get(field)
+                        if not isinstance(val, str):
+                            continue
+                        target = _local_target(val)
+                        if target is None and field == "from" and (at := val.find("@", 1)) > 0:
+                            target = _local_target(val[at + 1:])
+                        if target is not None:
+                            if (field == "from" and entry_place is not None
+                                    and _norm_local(target).startswith("..")
+                                    and any((d, str(key), _norm_local(target), entry_place) in declared_at_dir
+                                            for d in {str(PurePosixPath(m).parent) for m in seen})):
+                                continue
+                            inside("", target, "What the lock file gives for the package " + str(key)[:120])
+                        elif _GIT_SPEC.search(val) or _HOSTED_GIT.match(val):
+                            git.add(str(key)[:120])
+                        elif field == "resolved" and (host := _HOST.match(val)):
+                            hosts.add(host.group(1).lower())
+                    requires = entry.get("requires")
+                    if isinstance(requires, dict):
+                        for rkey, rval in requires.items():
+                            if not isinstance(rval, str):
+                                continue
+                            rtarget = _local_target(rval)
+                            if rtarget is not None:
+                                if (entry_place is not None and _norm_local(rtarget).startswith("..")
+                                        and any((entry_place, str(rkey), _norm_local(rtarget), p) in declared_at_dir
+                                                for p in placed | {"."})):
+                                    continue
+                                inside("", rtarget, "What the lock file gives for the package " + str(rkey)[:120])
+                            elif _GIT_SPEC.search(rval) or _HOSTED_GIT.match(rval):
+                                git.add(str(rkey)[:120])
+                    walk_v1(entry.get("dependencies"), depth + 1)
+            walk_v1(data.get("dependencies"))
+        else:  # another manager's lock file: its lines are read
             entries = len(_GIT_LINE.findall(text))
             hosts = {host.lower() for host in _FETCHED_HOST.findall(text)}
-            for directory, target in _lock_locals(text, lock):
+            for directory, target, stanza_specs in _lock_locals(text, lock):
                 what = "The local path %s of the lock file" % target[:120]
-                if directory is None and os.path.normpath(target.replace("\\", "/")).startswith(".."):
-                    # Relative to a package the file does not name here: placed only as a manifest placed it.
-                    if not any(os.path.normpath(os.path.join(known, target)) in placed | {"."}
-                               for known in {str(PurePosixPath(manifest).parent) for manifest in manifests}):
+                norm_target = _norm_local(target)
+                if directory is None and norm_target.startswith(".."):
+                    # Relative to a package the file does not name here: placed only as a manifest declared and placed it.
+                    if not (lock == "yarn.lock" and stanza_specs
+                            and all(pair in declared_locals for pair in stanza_specs)
+                            and any(spec_target == norm_target for _, spec_target in stanza_specs)):
                         raise ValueError(what + " cannot be placed inside the repository by this version")
                 else:
                     inside(directory, target, what)
@@ -492,6 +601,7 @@ def _workspaces(root, data, held):
     declared = data.get("workspaces")
     declared = declared.get("packages") if isinstance(declared, dict) else declared
     patterns = [item for item in declared if isinstance(item, str)] if isinstance(declared, list) else []
+    _own_file(root, "pnpm-workspace.yaml")
     try:
         lines = (root / "pnpm-workspace.yaml").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
@@ -550,6 +660,8 @@ def read_project(root, held=None):
         held = _held_files(root)
     engines = data.get("engines") if isinstance(data.get("engines"), dict) else {}
     scripts = data.get("scripts") if isinstance(data.get("scripts"), dict) else {}
+    for name in [*ecosystems.version_files(NODE), ".npmrc", ".yarnrc.yml"]:
+        _own_file(root, name)
     version_file = None
     for name in ecosystems.version_files(NODE):
         try:

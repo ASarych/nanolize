@@ -36,7 +36,8 @@ class DistributionTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.root = self.base / "source"
         self.root.mkdir()
-        files = {".antigravity-plugin/plugin.json": '{"version":"1.0.0"}',
+        files = {".agents/plugins/marketplace.json": '{"plugins":[]}',
+                 ".antigravity-plugin/plugin.json": '{"version":"1.0.0"}',
                  "mcp_config.json": '{"mcpServers":{}}',
                  "package.json": '{"version":"1.0.0"}',
                  ".pi/extensions/nanolize.ts": "// the Pi extension\n",
@@ -62,6 +63,7 @@ class DistributionTests(unittest.TestCase):
     def test_plugin_packages_hidden_metadata_skills_and_launcher_without_local_state(self):
         archive = self.plugin()
         names = verifier.extract_plugin(archive, self.base / "unpacked")
+        self.assertIn(".agents/plugins/marketplace.json", names)
         self.assertIn(".antigravity-plugin/plugin.json", names)
         self.assertIn("mcp_config.json", names)
         self.assertIn("package.json", names)
@@ -215,6 +217,14 @@ class DistributionTests(unittest.TestCase):
                       if line.startswith("recursive-include docs ")]
         self.assertEqual([name for name in sorted(files) if "*" + Path(name).suffix not in examples], [])
 
+    def test_source_manifest_names_only_the_public_agent_metadata(self):
+        root = Path(__file__).resolve().parents[1]
+        marketplace = ".agents/plugins/marketplace.json"
+        self.assertTrue((root / marketplace).is_file())
+        agent_rules = [line.split() for line in (root / "MANIFEST.in").read_text().splitlines()
+                       if any(part.startswith(".agents") for part in line.split())]
+        self.assertEqual(agent_rules, [["include", marketplace]])
+
     def test_the_built_wheel_is_checked_for_the_tokenizer_vocabulary_by_an_independent_digest(self):
         import hashlib
         import subprocess
@@ -232,6 +242,47 @@ class DistributionTests(unittest.TestCase):
                                  timeout=120, env={**os.environ, "TIKTOKEN_CACHE_DIR": str(cache)})
         self.assertEqual((counted.returncode, counted.stdout.strip(), list(cache.iterdir())), (0, "[15339, 1917]", []),
                          counted.stderr)
+
+    def test_real_plugin_archive_includes_codex_marketplace_and_has_no_broken_links(self):
+        import tomllib
+        root = Path(__file__).resolve().parents[1]
+        version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+        archive = builder.build_plugin(root, self.base / "real-plugin.zip", version)
+        names = verifier.extract_plugin(archive, self.base / "real-unpacked")
+        self.assertIn(".agents/plugins/marketplace.json", names)
+        self.assertIn("docs/node-projects.md", names)
+        self.assertIn("docs/other-languages.md", names)
+        self.assertIn("docs/product-mode.md", names)
+
+    def test_extract_plugin_rejects_broken_relative_skill_link_and_ignores_code_blocks(self):
+        (self.root / ".agents/plugins/NOTES.md").write_text("Unlisted note stays out of plugin ZIP\n")
+        (self.root / "src/skills/simplify-code/my guide.md").write_text("# Guide\n")
+        (self.root / "src/skills/simplify-code/guide(1).md").write_text("# Guide 1\n")
+        (self.root / "docs/capability-planner.png").write_bytes(b"png")
+        (self.root / "docs/manual.md").write_text("# Manual\n")
+        (self.root / "docs/prompts.md").write_text(
+            "```cpp\nauto fn = [&](ref_oracle::Rng& rng) {};\n````\n"
+            "`[inline](missing.md)`\n\n"
+            "    [indented](missing.md)\n\n"
+            "[Titled](manual.md \"Manual\")\n"
+            "![Overview](capability-planner.png \"Overview\")\n"
+        )
+        (self.root / "src/skills/simplify-code/SKILL.md").write_text(
+            "[Space](my%20guide.md) and [Parens](guide(1).md)\n"
+        )
+        archive = self.plugin()
+        names = verifier.extract_plugin(archive, self.base / "code-ok")
+        self.assertNotIn(".agents/plugins/NOTES.md", names)
+        for index, bad_md in enumerate((
+            "See [missing](../../../docs/missing.md).\n",
+            "[Ref][doc]\n\n[doc]: missing.md\n",
+            "[![Img](../../../docs/capability-planner.png)](missing.md)\n",
+            "```text\n[ignore](ignore.md)\n````\n[after](missing.md)\n",
+        )):
+            (self.root / "src/skills/simplify-code/SKILL.md").write_text(bad_md)
+            broken_archive = builder.build_plugin(self.root, self.base / f"broken-{index}.zip", "1.0.0")
+            with self.assertRaisesRegex(ValueError, "broken relative Markdown link"):
+                verifier.extract_plugin(broken_archive, self.base / f"broken-unpacked-{index}")
 
 
 if __name__ == "__main__":

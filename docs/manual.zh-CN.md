@@ -73,10 +73,15 @@ CLI、MCP 和 [simplify-code Skill](../src/skills/simplify-code/SKILL.md) 使用
 
 ## 1. 安装与快速体验
 
-需要 Python 3.11+ 和 Git。使用有权访问本仓库的账号安装 main（评审尚未合并的修改时，先 checkout 对应分支再安装）：
+需要 Python 3.11+ 和 Git。可直接从公开 HTTPS 仓库安装（支持 `uv`、`pipx` 或本地 clone）：
 
 ```bash
-git clone --branch main git@github.com:NVlabs/nanolize.git nanolize
+# 推荐用 uv（或：pipx install git+https://github.com/NVlabs/nanolize.git）
+uv tool install --python 3.12 git+https://github.com/NVlabs/nanolize.git
+nanolize --help
+
+# 或从本地 clone 安装（评审尚未合并的修改时，先 checkout 对应分支再安装）：
+git clone --branch main https://github.com/NVlabs/nanolize.git nanolize
 cd nanolize
 python3 -m venv .venv
 . .venv/bin/activate
@@ -131,8 +136,8 @@ nanolize serve
 本仓库同时是一个 Codex 插件 marketplace（[.agents/plugins/marketplace.json](../.agents/plugins/marketplace.json)）。先安装匹配版本的 Python 运行时，确保 Codex 使用的 `PATH` 中有 `nanolize`，再添加 marketplace 和插件：
 
 ```bash
-python -m pip install /path/to/nanolize          # 插件 MCP server 所需的运行时
-codex plugin marketplace add git@github.com:NVlabs/nanolize.git
+uv tool install --python 3.12 git+https://github.com/NVlabs/nanolize.git   # 插件 MCP server 所需的运行时
+codex plugin marketplace add https://github.com/NVlabs/nanolize.git
 codex plugin add nanolize@nanolize
 ```
 
@@ -218,8 +223,8 @@ reset 只删除 nanolize 为该仓库产生的内容：仓库旁的工作目录�
 
    ```bash
    python3 -m venv ~/.local/share/nanolize/venv                 # Python 3.11 或更新
-   ~/.local/share/nanolize/venv/bin/pip install /path/to/nanolize
-   ln -s ~/.local/share/nanolize/venv/bin/nanolize ~/.local/bin/nanolize
+   ~/.local/share/nanolize/venv/bin/pip install git+https://github.com/NVlabs/nanolize.git
+   mkdir -p ~/.local/bin && ln -sf ~/.local/share/nanolize/venv/bin/nanolize ~/.local/bin/nanolize
    ```
 
    插件用 `python3` 启动它的 MCP server。这个解释器通常不是安装 nanolize 的那个环境，这时启动脚本会改用 `PATH` 上找到的 `nanolize` 命令；把 nanolize 直接装进这个 `python3` 也可以。两种情况下，版本和插件不一致的运行时都会被拒绝。
@@ -229,11 +234,11 @@ reset 只删除 nanolize 为该仓库产生的内容：仓库旁的工作目录�
 2. 添加 marketplace 并安装插件（默认装在用户级）：
 
    ```bash
-   claude plugin marketplace add git@github.com:NVlabs/nanolize.git   # 其他分支在末尾加 #分支名；也可以给一个干净 clone 的路径
+   claude plugin marketplace add https://github.com/NVlabs/nanolize.git   # 其他分支在末尾加 #分支名；也可以给一个干净 clone 的路径
    claude plugin install nanolize@nanolize
    ```
 
-   从 Git 地址添加时不会出现交互提示，所以主机要已在 `known_hosts` 里、密钥不能带口令。插件随后是 `~/.claude/plugins/cache/` 下的一份副本；从本地路径添加的 marketplace 则直接读取那个目录。
+   从 Git 地址添加时不会出现交互提示（使用公开 HTTPS 无需配置 SSH 密钥）。插件随后是 `~/.claude/plugins/cache/` 下的一份副本；从本地路径添加的 marketplace 则直接读取那个目录。
 
 3. 不用开对话就能检查：
 
@@ -258,15 +263,14 @@ nanolize 有更新之后，重新安装运行时并刷新插件：先 `claude pl
 
    ```bash
    python3 -m venv ~/.local/share/nanolize/venv                 # Python 3.11 或更新
-   ~/.local/share/nanolize/venv/bin/pip install /path/to/nanolize
-   ln -s ~/.local/share/nanolize/venv/bin/nanolize ~/.local/bin/nanolize
+   ~/.local/share/nanolize/venv/bin/pip install git+https://github.com/NVlabs/nanolize.git
+   mkdir -p ~/.local/bin && ln -sf ~/.local/share/nanolize/venv/bin/nanolize ~/.local/bin/nanolize
    ```
 
-2. 从干净的 clone（或解压后的 `nanolize-plugin-<版本>.zip`）校验并安装插件（`agy plugin install` 会完整复制目录，并拒绝指向目录外的符号链接，因此不要把 `.venv` 放在插件源目录里）：
+2. 直接从公开仓库安装插件（也可从干净的 clone 或解压后的 `nanolize-plugin-<版本>.zip` 校验并安装；`agy plugin install` 会完整复制目录，并拒绝指向目录外的符号链接，因此不要把 `.venv` 放在插件源目录里）：
 
    ```bash
-   agy plugin validate /path/to/nanolize
-   agy plugin install /path/to/nanolize
+   agy plugin install https://github.com/NVlabs/nanolize.git
    agy plugin list        # nanolize (enabled, 1.1) ... 3 skills, 1 MCP server
    ```
 
@@ -847,15 +851,15 @@ python -m unittest discover -s tests -v
 python docs/examples/run_demo.py
 python docs/examples/run_capability_demo.py
 node --test tests/*.test.cjs tests/*.test.mjs
-python -m compileall -q src tests examples
+python -m compileall -q src tests docs/examples
 python scripts/sync_workflow_docs.py --check
 python scripts/prompt_catalog.py format --check
 python scripts/sync_prompt_docs.py --check
 ```
 
 `python scripts/run_tests.py` 并行运行同一批单元测试，每个测试类一个进程（32 核机器上约 1.5 分钟，
-串行约 25 分钟）；可以像 `python -m unittest` 一样指定模块、类或测试名。上面的串行命令仍是基准，
-main 上的 CI 运行的就是它。pull request 把同一批测试分成 6 个分片，每个分片一个作业、一个进程：
+串行约 25 分钟）；可以像 `python -m unittest` 一样指定模块、类或测试名。上面的串行命令仍是基准（手动触发
+`workflow_dispatch` 时运行它）。pull request 和 `main` 推送都会把同一批测试分成 6 个分片，每个分片一个作业、一个进程：
 `python scripts/ci_tests.py --shard K/6` 按这条命令的方式加载全部测试，再运行分给它的测试类；
 失败的测试不超过 5 个时会单独再跑一次，再跑通过则分片通过，并在作业摘要里把它们列为不稳定的测试。
 `tests/durations.json` 只用于调度并行运行和分片，用 `--record` 刷新。

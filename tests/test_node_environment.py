@@ -968,7 +968,8 @@ class NodeEnvironmentTests(unittest.TestCase):
         self.assertIn("python", receipt)
 
     def test_transitive_local_manifests_enforce_git_and_path_bounds_and_copy_chained_deps(self):
-        # Issue #44: local file:/link:/portal: dependency manifests must be scanned transitively.
+        # Issue #44 & follow-up to #46: local file:/link:/portal: dependency manifests must be scanned
+        # transitively, staged by prepare(), accepted in non-npm lockfiles, and fail closed when unreadable.
         self.write({
             "package.json": {"name": "demo", "dependencies": {"a": "file:./packages/a"}},
             "packages/a/package.json": {"name": "a", "dependencies": {"b": "file:../b"}},
@@ -976,6 +977,88 @@ class NodeEnvironmentTests(unittest.TestCase):
         })
         project = ne.read_project(self.root)
         self.assertEqual(project["sources"]["local"], ["packages/a", "packages/b"])
+
+        # prepare() copies chained local manifests into staging.
+        output = self.base / "env-chained"
+        receipt = self.prepare(output, node=self.node)
+        self.assertEqual(receipt["status"], "ready")
+        self.assertIn("packages/a/package.json", receipt["manifests"])
+        self.assertIn("packages/b/package.json", receipt["manifests"])
+        self.assertTrue((output / "project" / "packages" / "b" / "package.json").is_file())
+
+        # Non-npm lockfile (yarn.lock) with chained relative local dep "../b" resolves against seen manifests.
+        (self.root / "package-lock.json").unlink()
+        self.write({"yarn.lock": '"b@file:../b":\n  version "1.0.0"\n  resolved "file:../b"\n'})
+        yarn_project = ne.read_project(self.root)
+        self.assertEqual(yarn_project["sources"]["local"], ["packages/a", "packages/b"])
+        # Undeclared or mismatched "../" paths in yarn.lock or npm v1 lockfiles cannot borrow a seen subpackage base.
+        self.write({"yarn.lock": '"unlisted@file:../a":\n  version "1.0.0"\n  resolved "file:../a"\n'})
+        with self.assertRaisesRegex(ValueError, "cannot be placed inside the repository"):
+            ne.read_project(self.root)
+        self.write({"yarn.lock": '"b@^1.0.0":\n  version "1.0.0"\n  resolved "file:../b"\n'})
+        with self.assertRaisesRegex(ValueError, "cannot be placed inside the repository"):
+            ne.read_project(self.root)
+        (self.root / "yarn.lock").unlink()
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"unlisted": {"version": "file:../packages/a"}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"encoded": {"version": "file:%2e%2e/packages/a"}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"bare_encoded": {"version": ".%2e/packages/a"}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {
+                "a": {"version": "file:packages/a", "requires": {"b": "file:../b"}},
+                "b": {"version": "file:packages/b", "from": "b@file:../b"},
+            },
+        }})
+        self.assertEqual(ne.read_project(self.root)["sources"]["local"], ["packages/a", "packages/b"])
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"unrelated": {"version": "1.0.0", "requires": {"b": "file:../b"}}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"parent": {"version": "1.0.0", "requires": {"gitdep": "github:owner/repo"}}},
+        }})
+        self.assertEqual(ne.read_project(self.root)["sources"]["git"], ["gitdep"])
+        self.write({"package-lock.json": {"name": "demo", "lockfileVersion": 3, "packages": {"": {"name": "demo"}}}})
+
+        # Unparseable or oversized (>2 MiB) local manifest fails closed rather than bypassing scanning.
+        (self.root / "packages/b/package.json").write_text("{not valid json\n")
+        with self.assertRaisesRegex(ValueError, "was not read"):
+            ne.read_project(self.root)
+        (self.root / "packages/b/package.json").write_text('{"name":"b","pad":"' + ("x" * (2 * 1024 * 1024)) + '"}\n')
+        with self.assertRaisesRegex(ValueError, "was not read"):
+            ne.read_project(self.root)
+        self.write({"packages/b/package.json": {"name": "b"}})
+
+        # Corrupted npm lockfile fails closed rather than falling through to non-npm text scanning.
+        (self.root / "package-lock.json").write_text("{corrupt lockfile\n")
+        with self.assertRaisesRegex(ValueError, "The lock file package-lock.json was not read"):
+            ne.read_project(self.root)
+        # UTF-8 BOM on npm lockfile or local dependency manifest remains readable like npm's own loaders.
+        (self.root / "package-lock.json").write_bytes(
+            b"\xef\xbb\xbf" + json.dumps({"name": "demo", "lockfileVersion": 3, "packages": {"": {"name": "demo"}}}).encode()
+        )
+        (self.root / "packages/b/package.json").write_bytes(b'\xef\xbb\xbf{"name":"b","version":"1.0.0"}\n')
+        self.assertEqual(ne.read_project(self.root)["sources"]["local"], ["packages/a", "packages/b"])
+        self.write({"packages/b/package.json": {"name": "b"}})
+        self.write({"package-lock.json": {"name": "demo", "lockfileVersion": 3, "packages": {"": {"name": "demo"}}}})
 
         # Transitive Git dependency is detected and refused when git_dependencies=False.
         self.write({
@@ -994,11 +1077,15 @@ class NodeEnvironmentTests(unittest.TestCase):
             ne.read_project(self.root)
 
     def test_symlinked_ancestor_directory_in_local_dependency_is_refused(self):
-        # Issue #44: symlinked parent directory escaping the repository must be rejected.
+        # Issue #44 & follow-up to #46: symlinked parent directory escaping the repository must be rejected.
         outside = self.base / "outside" / "pkg"
         outside.mkdir(parents=True)
         (outside / "package.json").write_text('{"name": "outside-pkg", "version": "1.0.0"}\n')
         (self.root / "vendor").symlink_to(self.base / "outside")
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            ne._own_file(self.root, "vendor/pkg/package.json")
+        self.assertTrue(ne._has_symlink_component(self.root, "../outside"))
+        self.assertTrue(ne._has_symlink_component(self.root, "/etc/passwd"))
         self.write({
             "package.json": {"name": "demo", "dependencies": {"out": "file:./vendor/pkg"}},
         })

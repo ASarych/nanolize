@@ -1342,6 +1342,23 @@ def _digest_settings(settings: dict) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _first_symlink_target(root: Path, rel: PurePosixPath) -> str | None:
+    """If ``rel`` or any ancestor below ``root`` is a symbolic link (or escapes ``root``), return its link target."""
+    current = root
+    for part in rel.parts:
+        if part in ("", "."):
+            continue
+        if part in ("/", ".."):
+            return part
+        current = current / part
+        if current.is_symlink():
+            try:
+                return os.readlink(current)
+            except OSError:
+                return ""
+    return None
+
+
 def _runner_config_files_on_disk(root: Path, snapshot: dict, declared=()) -> set[str]:
     """Test-runner configuration files on disk, including ones ignore rules hide.
 
@@ -1352,6 +1369,7 @@ def _runner_config_files_on_disk(root: Path, snapshot: dict, declared=()) -> set
     patterns, so for them those directories are listed.
     """
     from . import ecosystems
+    resolved_root = Path(root).resolve()
     directories = {PurePosixPath(".")}
     for name in snapshot["files"]:
         directories.update(PurePosixPath(name).parents)
@@ -1360,14 +1378,24 @@ def _runner_config_files_on_disk(root: Path, snapshot: dict, declared=()) -> set
     for directory in directories:
         if any(is_skipped_dir(part) for part in directory.parts):
             continue
+        dir_path = root / directory
+        try:
+            resolved_dir = dir_path.resolve(strict=True)
+            if (not resolved_dir.is_relative_to(resolved_root)
+                    or any(is_skipped_dir(part) for part in resolved_dir.relative_to(resolved_root).parts)):
+                continue
+        except (OSError, RuntimeError):
+            continue
         for name in TEST_RUNNER_FILES | SHARED_RUNNER_FILES:
-            if (root / directory / name).is_file():
+            candidate = dir_path / name
+            if candidate.is_symlink() or candidate.is_file():
                 found.add((directory / name).as_posix())
         if patterned:
             try:
-                with os.scandir(root / directory) as entries:
+                with os.scandir(dir_path) as entries:
                     found.update((directory / entry.name).as_posix() for entry in entries
-                                 if verifier_file(entry.name, declared) and entry.is_file())
+                                 if verifier_file(entry.name, declared)
+                                 and (entry.is_symlink() or entry.is_file(follow_symlinks=False)))
             except OSError:
                 pass  # a directory that is gone or cannot be listed holds no file to digest
     return found
@@ -1399,6 +1427,7 @@ def test_runner_config(root: Path, snapshot: dict, recorded: dict | None = None)
     observed as it was then, by what its own tree declares, so that a job frozen then goes on.
     """
     root = Path(root)
+    resolved_root = root.resolve()
     files = {}
     if recorded is None or "declared" not in recorded and _shown_declared(recorded):
         # The original itself; or a record that shows a declaration and does not say it, which is one
@@ -1408,8 +1437,24 @@ def test_runner_config(root: Path, snapshot: dict, recorded: dict | None = None)
         declared = frozenset(name for name in recorded.get("declared") or () if isinstance(name, str))
     names = {name for name in snapshot["files"] if is_runner_config(name, declared)}
     for name in sorted(names | _runner_config_files_on_disk(root, snapshot, declared)):
+        rel = PurePosixPath(name)
+        link_target = _first_symlink_target(root, rel)
+        path = root / name
         try:
-            data = (root / name).read_bytes()
+            resolved = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            files[name] = ("symlink:" + hashlib.sha256(os.fsencode(link_target)).hexdigest()
+                           if link_target is not None else "unavailable")
+            continue
+        if (not resolved.is_relative_to(resolved_root)
+                or any(is_skipped_dir(part) for part in resolved.relative_to(resolved_root).parts)):
+            files[name] = ("symlink:" + hashlib.sha256(os.fsencode(link_target)).hexdigest()
+                           if link_target is not None else "unavailable")
+            continue
+        if not resolved.is_file():
+            continue
+        try:
+            data = resolved.read_bytes()
         except OSError:
             files[name] = "unavailable"
             continue
@@ -1428,8 +1473,11 @@ def runner_config_issues(recorded: dict, observations: list, exempt=frozenset())
     ``observations`` are the ``test_runner_config`` records taken before and after the checks.
     """
     original = recorded["files"]
-    changed = {name for observed in observations for name in set(original) | set(observed["files"])
-               if original.get(name) != observed["files"].get(name)} - set(exempt)
+    unconfined = {name for record in (recorded, *observations)
+                  for name, digest in record.get("files", {}).items()
+                  if isinstance(digest, str) and digest.startswith("symlink:")}
+    changed = ({name for observed in observations for name in set(original) | set(observed["files"])
+                if original.get(name) != observed["files"].get(name)} | unconfined) - set(exempt)
     return [_issue(
         "test_runner_config_changed",
         "Verifier-owned test-runner or launcher settings differ from the frozen original; they "

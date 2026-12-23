@@ -1936,11 +1936,20 @@ def module_names(root, files, imported=(), sources=None):
         for node in _statements(tree.body) if tree is not None else ():
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 names.add(node.name)
+            elif isinstance(node, getattr(ast, "TypeAlias", ())):
+                names.add(node.name.id)
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 names.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
             elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
                 names.update(inner.id for inner in ast.walk(node) if isinstance(inner, ast.Name)
                              and isinstance(inner.ctx, ast.Store))
+            elif isinstance(node, ast.Match):
+                for case in node.cases:
+                    for pattern in ast.walk(case.pattern):
+                        if isinstance(pattern, (ast.MatchAs, ast.MatchStar)) and pattern.name:
+                            names.add(pattern.name)
+                        elif isinstance(pattern, ast.MatchMapping) and pattern.rest:
+                            names.add(pattern.rest)
         found[dotted] = names
         if sources is not None and tree is not None:
             sources[dotted] = (tree, path.endswith("/__init__.py") or path == "__init__.py")
@@ -2222,6 +2231,8 @@ def _statements(body):
                 yield from _statements(getattr(node, field, None) or [])
         for handler in getattr(node, "handlers", None) or []:
             yield from _statements(handler.body)
+        for case in getattr(node, "cases", None) or []:
+            yield from _statements(case.body)
 
 
 class _Module:
@@ -2241,44 +2252,76 @@ class _Module:
         # later ``del`` removes, and what stands under ``if TYPE_CHECKING:`` (for a reader that lists what a
         # module defines: propose's proposal without evidence).
         self.unbound = set()
-        for node in tree.body:
-            if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
-                for inner in _statements(node.body):
-                    if isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        self.unbound.add(inner.name)
-                    elif isinstance(inner, (ast.Assign, ast.AnnAssign)):
-                        self.unbound.update(target.id for target in (inner.targets if isinstance(inner, ast.Assign)
-                                                                     else [inner.target]) if isinstance(target, ast.Name))
-        for node in _statements(tree.body):
-            if isinstance(node, ast.AnnAssign) and node.value is None and isinstance(node.target, ast.Name):
-                self.unbound.add(node.target.id)
-            elif isinstance(node, ast.Delete):
-                self.unbound.update(target.id for target in node.targets if isinstance(target, ast.Name))
-        for node in _statements(tree.body):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                self.defined.setdefault(node.name, node)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.asname or "." not in alias.name:
-                        self.bound.setdefault(alias.asname or alias.name, (alias.name, None))
-            elif isinstance(node, ast.ImportFrom):
-                base = self._absolute(node)
-                for alias in node.names:
-                    if base and alias.name == "*":
-                        self.stars.append(base)
-                    elif base:
-                        self.bound.setdefault(alias.asname or alias.name, (base, alias.name))
-            elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                for target in targets:
-                    if isinstance(target, ast.Name) and target.id == "__all__":
-                        listed = _literal_names(node.value) if node.value is not None else None
-                        if listed is None:
-                            self.readable = False
-                        else:
-                            self.exported = [*(self.exported or []), *listed]
-                    elif isinstance(target, ast.Name) and not isinstance(node, ast.AugAssign):
-                        self.defined.setdefault(target.id, None)
+        tc_names, runtime_defined, runtime_nodes = set(), set(), set()
+
+        def record_name(target, node=None, *, type_checking=False):
+            if type_checking:
+                tc_names.add(target)
+                self.defined.setdefault(target, node)
+                return
+            runtime_defined.add(target)
+            if node is not None and target not in runtime_nodes:
+                self.defined[target] = node
+                runtime_nodes.add(target)
+            else:
+                self.defined.setdefault(target, node)
+
+        def walk_body(statements, *, type_checking=False):
+            for node in statements:
+                if isinstance(node, ast.AnnAssign) and node.value is None and isinstance(node.target, ast.Name):
+                    self.unbound.add(node.target.id)
+                elif isinstance(node, ast.Delete):
+                    self.unbound.update(target.id for target in node.targets if isinstance(target, ast.Name))
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    record_name(node.name, node, type_checking=type_checking)
+                    continue
+                if isinstance(node, getattr(ast, "TypeAlias", ())):
+                    record_name(node.name.id, None, type_checking=type_checking)
+                elif isinstance(node, ast.Match):
+                    for case in node.cases:
+                        for pattern in ast.walk(case.pattern):
+                            if isinstance(pattern, (ast.MatchAs, ast.MatchStar)) and pattern.name:
+                                record_name(pattern.name, None, type_checking=type_checking)
+                            elif isinstance(pattern, ast.MatchMapping) and pattern.rest:
+                                record_name(pattern.rest, None, type_checking=type_checking)
+                        walk_body(case.body, type_checking=type_checking)
+                    continue
+                elif isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.asname or "." not in alias.name:
+                            self.bound.setdefault(alias.asname or alias.name, (alias.name, None))
+                elif isinstance(node, ast.ImportFrom):
+                    base = self._absolute(node)
+                    for alias in node.names:
+                        if base and alias.name == "*":
+                            self.stars.append(base)
+                        elif base:
+                            self.bound.setdefault(alias.asname or alias.name, (base, alias.name))
+                elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    for target in targets:
+                        if isinstance(target, ast.Name) and target.id == "__all__":
+                            listed = _literal_names(node.value) if node.value is not None else None
+                            if listed is None:
+                                self.readable = False
+                            else:
+                                self.exported = [*(self.exported or []), *listed]
+                        elif isinstance(target, ast.Name) and not isinstance(node, ast.AugAssign):
+                            if not (isinstance(node, ast.AnnAssign) and node.value is None):
+                                record_name(target.id, None, type_checking=type_checking)
+                            else:
+                                self.defined.setdefault(target.id, None)
+                if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
+                    walk_body(node.body, type_checking=True)
+                    walk_body(node.orelse, type_checking=type_checking)
+                    continue
+                for field in ("body", "orelse", "finalbody"):
+                    walk_body(getattr(node, field, None) or [], type_checking=type_checking)
+                for handler in getattr(node, "handlers", None) or []:
+                    walk_body(handler.body, type_checking=type_checking)
+
+        walk_body(tree.body)
+        self.unbound |= (tc_names - runtime_defined)
 
     def _absolute(self, node):
         if not node.level:
