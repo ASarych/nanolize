@@ -28,6 +28,15 @@ Write nano code from the start, or rewrite any repo into a nano one.
 
 🎓 Watch the *nanolize* tutorial video on **[YouTube](https://www.youtube.com/watch?v=M8on5zC0rvE)**.
 
+| Code2Video films | Google Drive | X (Twitter) | Source | Blog |
+|---|:---:|:---:|:---:|:---:|
+| Apollo 11 | [4K](https://drive.google.com/file/d/1DW38ApL0PU69dqm99T4OlquTJqxGo_gs/view?usp=drivesdk) | [Post](https://x.com/yukangchen_/status/2135771460216168536) | [Code](https://github.com/NVlabs/nanolize/tree/code2video-apollo-11) | [Read](https://nanolize.github.io/nano-apollo-11/) |
+| Space Elevator | [4K](https://drive.google.com/file/d/1VyM_M5OALiigZHlCvnAtmBKsrOHSyH7M/view?usp=drivesdk) | [Post](https://x.com/yukangchen_/status/2135684721850163548) | [Code](https://github.com/NVlabs/nanolize/tree/code2video-space-elevator) | — |
+| Nano Interstellar | [4K](https://drive.google.com/file/d/1Fiuieru_s2ZGkBZeAoKruAmN6ClKtlOy/view?usp=drivesdk) | [Post](https://x.com/yukangchen_/status/2135557197644095621) | [Code](https://github.com/NVlabs/nanolize/tree/code2video-black-hole) | [Read](https://nanolize.github.io/nano-interstellar/) |
+| The Watchmaker | [4K](https://drive.google.com/file/d/1KzHmXiTbbhg-rTtgQUoTNKeg_1saBWh_/view?usp=drivesdk) | [Post](https://x.com/yukangchen_/status/2135405053049725358) | [Code](https://github.com/NVlabs/nanolize/tree/code2video-watchmaker) | — |
+| The Last Bowl | [4K](https://drive.google.com/file/d/1GaIF0oBFZfzgeVXixqf-ZvgqdcKxVb05/view?usp=drivesdk) | [Post](https://x.com/yukangchen_/status/2135234778836381697) | [Code](https://github.com/NVlabs/nanolize/tree/code2video-last-bowl) | — |
+| Relay Station | [4K](https://drive.google.com/file/d/1kIx7Hi4EYEJduqyxwv7TiDxwuEiu7HHE/view?usp=drivesdk) | [Post](https://x.com/yukangchen_/status/2135055694537884013) | [Code](https://github.com/NVlabs/nanolize/tree/code2video-relay-station) | — |
+
 ## Quick Start
 
 ### Option 1 (*nano-skill*): Start nano - Write nano code from the start
