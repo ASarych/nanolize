@@ -151,6 +151,34 @@ class SwiftTreeTests(Trees):
         self.assertEqual([(issue["code"], issue["paths"]) for issue in issues],
                          [("test_runner_config_changed", changed)])
 
+    def test_ignored_symlink_verifier_config_never_reads_external_target_bytes(self):
+        external = self.base / "external_fixture.xcconfig"
+        external.write_bytes(b"CUSTOM_SETTING = 1\n")
+        external_digest = verification._digest_settings(
+            verification.test_runner_settings("Local.xcconfig", b"CUSTOM_SETTING = 1\n", ("swift",))
+        )
+        root = self.tree("swift-link", {".gitignore": "Local.xcconfig\n", "Package.swift": "// manifest\n",
+                                        "App.swift": "struct App {}\n"})
+        snapshot = repository.collect_snapshot(root)
+        recorded = verification.test_runner_config(root, snapshot)
+        (root / "Local.xcconfig").symlink_to(external)
+        observed = verification.test_runner_config(root, repository.collect_snapshot(root), recorded)
+        self.assertTrue(observed["files"]["Local.xcconfig"].startswith("symlink:"))
+        self.assertNotEqual(observed["files"]["Local.xcconfig"], external_digest)
+        issues = verification.runner_config_issues(recorded, [observed])
+        self.assertEqual([(issue["code"], issue["paths"]) for issue in issues],
+                         [("test_runner_config_changed", ["Local.xcconfig"])])
+        # An in-repository link still tracks changes to the confined target file's settings.
+        (root / "Local.xcconfig").unlink()
+        (root / "Base.xcconfig").write_text("FLAG = 1\n")
+        (root / "Local.xcconfig").symlink_to("Base.xcconfig")
+        in_repo_recorded = verification.test_runner_config(root, repository.collect_snapshot(root))
+        (root / "Base.xcconfig").write_text("FLAG = 2\n")
+        in_repo_observed = verification.test_runner_config(root, repository.collect_snapshot(root), in_repo_recorded)
+        self.assertEqual([(issue["code"], issue["paths"])
+                          for issue in verification.runner_config_issues(in_repo_recorded, [in_repo_observed])],
+                         [("test_runner_config_changed", ["Base.xcconfig", "Local.xcconfig"])])
+
 
 class NodeTreeTests(Trees):
     def setUp(self):

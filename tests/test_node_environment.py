@@ -991,7 +991,51 @@ class NodeEnvironmentTests(unittest.TestCase):
         self.write({"yarn.lock": '"b@file:../b":\n  version "1.0.0"\n  resolved "file:../b"\n'})
         yarn_project = ne.read_project(self.root)
         self.assertEqual(yarn_project["sources"]["local"], ["packages/a", "packages/b"])
+        # Undeclared or mismatched "../" paths in yarn.lock or npm v1 lockfiles cannot borrow a seen subpackage base.
+        self.write({"yarn.lock": '"unlisted@file:../a":\n  version "1.0.0"\n  resolved "file:../a"\n'})
+        with self.assertRaisesRegex(ValueError, "cannot be placed inside the repository"):
+            ne.read_project(self.root)
+        self.write({"yarn.lock": '"b@^1.0.0":\n  version "1.0.0"\n  resolved "file:../b"\n'})
+        with self.assertRaisesRegex(ValueError, "cannot be placed inside the repository"):
+            ne.read_project(self.root)
         (self.root / "yarn.lock").unlink()
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"unlisted": {"version": "file:../packages/a"}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"encoded": {"version": "file:%2e%2e/packages/a"}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"bare_encoded": {"version": ".%2e/packages/a"}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {
+                "a": {"version": "file:packages/a", "requires": {"b": "file:../b"}},
+                "b": {"version": "file:packages/b", "from": "b@file:../b"},
+            },
+        }})
+        self.assertEqual(ne.read_project(self.root)["sources"]["local"], ["packages/a", "packages/b"])
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"unrelated": {"version": "1.0.0", "requires": {"b": "file:../b"}}},
+        }})
+        with self.assertRaisesRegex(ValueError, "leaves the repository"):
+            ne.read_project(self.root)
+        self.write({"package-lock.json": {
+            "name": "demo", "lockfileVersion": 1,
+            "dependencies": {"parent": {"version": "1.0.0", "requires": {"gitdep": "github:owner/repo"}}},
+        }})
+        self.assertEqual(ne.read_project(self.root)["sources"]["git"], ["gitdep"])
         self.write({"package-lock.json": {"name": "demo", "lockfileVersion": 3, "packages": {"": {"name": "demo"}}}})
 
         # Unparseable or oversized (>2 MiB) local manifest fails closed rather than bypassing scanning.

@@ -3349,7 +3349,7 @@ shared.candidate_defect.checks_added_files (310 characters, 63111f06c0df): the d
 
 ### Texts in code
 
-1401 texts the code itself gives this role. `nanolize prompts show host` names each one's line.
+1405 texts the code itself gives this role. `nanolize prompts show host` names each one's line.
 
 **prompt part** (7): words the code adds to a prompt or a payload.
 
@@ -3782,7 +3782,7 @@ understanding.py _prepared (27 characters, 2c4b4eef04cd): The manifest has no ch
 understanding.py bind_understanding (53 characters, 31387ff94cfe): The index relates more than %d pairs of capabilities.
 ````
 
-**note** (539): a remark given with a payload or a result: how to read it, what to mind.
+**note** (543): a remark given with a payload or a result: how to read it, what to mind.
 
 ````text
 analysis.py coverage_limitations (205 characters, 0b25e79228b5): TypeScript and JavaScript source of a Node package (a package.json above it) is read for its imports alone (static_evidence.imports, import_risks); no symbol, registration or entrypoint of it is foun…
@@ -4076,10 +4076,14 @@ node_environment.py _own_file (92 characters, 46cd0300a1b5): {name} is a symboli
 node_environment.py _workspace_overrides (94 characters, c4bb644e293c): The overrides of pnpm-workspace.yaml are not one entry a line: this version does not read them
 node_environment.py _workspace_overrides (109 characters, d8921908bda9): An override of pnpm-workspace.yaml is not a name and a plain value on one line: this version does not read it
 node_environment.py _sources.inside (49 characters, 3accadfa69ad): {what} is a local path that leaves the repository
+node_environment.py _sources.inside (49 characters, 3accadfa69ad): {what} is a local path that leaves the repository
 node_environment.py _sources (23 characters, fa6ac99296da): The dependency %s of %s
 node_environment.py _sources (111 characters, ace3d05fbb97): {what} is a local path that is no directory of the repository with a package.json (an archive is not supported)
 node_environment.py _sources (54 characters, e6e25446ffc2): The lock file {lock} is larger than this version reads
 node_environment.py _sources (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
+node_environment.py _sources.walk_v1 (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
+node_environment.py _sources.walk_v1 (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
+node_environment.py _sources.walk_v1 (44 characters, e1af79e3d4bc): What the lock file gives for the package {…}
 node_environment.py _sources (34 characters, 2bc4dd3c5090): The local path %s of the lock file
 node_environment.py _sources (61 characters, 78946635f0e1): {what} cannot be placed inside the repository by this version
 node_environment.py _workspaces (46 characters, e76d6586bd14): The workspace pattern %r leaves the repository
@@ -4827,7 +4831,7 @@ help, an event of a job's record, a job tool's summary or refusal) and otherwise
 in `src/nanolize/prompt_text_readers.py`: the file, the function or constant, where needed the dictionary key or
 the first words.
 
-Listed above are the 1781 texts a model is given to act on. Not listed, because no reader was traced for them
+Listed above are the 1785 texts a model is given to act on. Not listed, because no reader was traced for them
 one by one (and not counted here, so that this page changes only when a listed text does): texts that only report
 a state or an outcome (events, messages of results and records), messages of exceptions, what only a person reads
 (command-line help, pages, reports) and what is no reader's text (patterns, embedded programs, names). Models do
