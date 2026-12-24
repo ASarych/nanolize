@@ -59,11 +59,14 @@ export async function play({scene,cam,rdr,W,H}){
  const world=city({scene,skins:await surfaces()}), actors=life({scene,cam,world}), optics=view({scene,cam,rdr,world});
  { // Static radiance of the avenue, captured once, lights every glossy surface.
   const probe=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}), cube=new THREE.CubeCamera(.5,600,probe), pmrem=new THREE.PMREMGenerator(rdr);
+  // A black environment first: the capture then shares its programs with the game, and the driver links them all in parallel.
+  scene.environment=pmrem.fromCubemap(probe.texture).texture;
+  rdr.setRenderTarget(probe);const linked=rdr.compileAsync(scene,cam);rdr.setRenderTarget(null);await linked;
   cube.position.set(235,15,0);cube.update(rdr,scene);
   scene.environment=pmrem.fromCubemap(probe.texture).texture;pmrem.dispose();probe.dispose();
  }
  const el=rdr.domElement, orbit=new OrbitControls(cam,el), keys=new Set(), stick={x:0,y:0}, at=new THREE.Vector3(), dir=new THREE.Vector3();
- const state={walk:false,wet:1,time:0,moved:0,audio:null,muted:false};
+ const state={walk:false,free:false,wet:1,time:0,moved:0,audio:null,muted:false};
  let yaw,pitch,eye,phase,last=performance.now();
  const restart=()=>{at.set(START.x,groundY(START.x,START.z),START.z);({yaw,pitch}=START);eye=1.66;phase=0;if(state.walk)place()};
  const place=()=>{cam.position.set(at.x,at.y+eye+.025*Math.sin(phase*2),at.z);cam.rotation.set(pitch,yaw,0,'YXZ')};
@@ -78,13 +81,16 @@ export async function play({scene,cam,rdr,W,H}){
  const act={
   KeyR:restart,
   KeyT(){state.wet=state.wet>.5?0:1},
+  KeyL(){state.free=!state.free;if(state.free)document.exitPointerLock?.();else if(state.walk)leave()},
   KeyM(){state.muted=!state.muted;if(state.audio)state.audio.master.gain.setTargetAtTime(state.muted?0:.5,state.audio.ctx.currentTime,.05)},
  };
- el.addEventListener('click',()=>{if(!state.walk||document.pointerLockElement!==el)el.requestPointerLock?.()?.catch(error=>console.warn(error))});
- document.addEventListener('pointerlockchange',()=>document.pointerLockElement===el?enter():leave());
+ el.addEventListener('click',()=>{if(state.free){if(!state.walk)enter()}else if(!state.walk||document.pointerLockElement!==el)el.requestPointerLock?.()?.catch(error=>console.warn(error))});
+ document.addEventListener('pointerlockchange',()=>document.pointerLockElement===el?enter():state.free||leave());
  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===el)turn(e.movementX*.002,e.movementY*.002)});
+ el.addEventListener('pointermove',e=>{if(state.free&&state.walk&&e.pointerType==='mouse'&&e.buttons)turn(e.movementX*-.004,e.movementY*-.004)}); // Free cursor: drag the view.
  addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.code==='Escape'&&state.free&&state.walk)leave();
   if(!e.repeat)act[e.code]?.();
   keys.add(e.code);
   if(state.walk&&/^(Key[WASD]|Arrow|Space)/.test(e.code))e.preventDefault();
@@ -126,7 +132,15 @@ export async function play({scene,cam,rdr,W,H}){
   cam.aspect=w/h;cam.updateProjectionMatrix();
  };
  optics.resize(W,H);
+ { // Draw everything once from the pavement so that no shader is left to compile during the walk.
+  const {position,quaternion}=cam.clone();
+  place();cam.updateMatrixWorld();world.update(0,cam.position);actors.update(0,0);
+  const culled=[];scene.traverse(o=>{if(o.isMesh){culled.push([o,o.frustumCulled,o.visible]);o.frustumCulled=false;if(world.chunks.includes(o))o.visible=true}});
+  optics.reflect();optics.present();
+  for(const [o,frustumCulled,visible] of culled)Object.assign(o,{frustumCulled,visible});
+  cam.position.copy(position);cam.quaternion.copy(quaternion);cam.updateMatrixWorld();
+ }
  THREE.ColorManagement.enabled=managed;
- const api={canvas:el,state,at,act,update,resize,enter,world,reflect:optics.reflect,present:optics.present,look(x,z,a,p=0){at.set(x,groundY(x,z),z);yaw=a;pitch=p;place()}};
+ const api={heading:()=>yaw,canvas:el,state,at,act,update,resize,enter,world,reflect:optics.reflect,present:optics.present,look(x,z,a,p=0){at.set(x,groundY(x,z),z);yaw=a;pitch=p;place()}};
  return api;
 }

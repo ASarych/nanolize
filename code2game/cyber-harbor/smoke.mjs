@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile,readdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
+const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs','props.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
 const server=createServer(async(request,response)=>{
  const name=new URL(request.url,'http://localhost').pathname.slice(1)||'index.html';
  if(!FILES.includes(name)){response.writeHead(name==='favicon.ico'?204:404).end();return}
@@ -20,8 +20,12 @@ try{
  await page.goto('http://localhost:'+server.address().port);
  await page.waitForFunction(()=>window.ready).catch(()=>{throw Error(errors.join('\n')||'Scene did not start')});
  const at=()=>page.evaluate(()=>({x:harbor.at.x,z:harbor.at.z}));
+ await page.evaluate(()=>{harbor.state.free=true}); // Never capture the mouse of the machine that runs the test.
  await page.locator('canvas').click({position:{x:40,y:40}});
- await page.waitForFunction(()=>harbor.state.walk);
+ await page.waitForFunction(()=>harbor.state.walk);assert(await page.evaluate(()=>!document.pointerLockElement),'Captured the mouse');
+ const yaw=()=>page.evaluate(()=>harbor.heading()),facing=await yaw();
+ await page.mouse.move(60,60);await page.mouse.down();await page.mouse.move(90,60);await page.mouse.up();assert.notEqual(await yaw(),facing,'Dragging did not turn the view');
+ await page.evaluate(()=>harbor.act.KeyR());
  const from=await at();
  await page.keyboard.down('w');await page.waitForFunction(x=>harbor.at.x>x+.8,from.x);await page.keyboard.up('w');
  // Walk into a shop front: the player must stop at the wall line (|z| = 9 minus clearance).

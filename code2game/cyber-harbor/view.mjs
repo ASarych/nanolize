@@ -1,4 +1,4 @@
-// Presentation: planar street mirror, MSAA HDR frame, half-resolution AO + neon haze, bloom pyramid and grade.
+// Presentation: planar street mirror, MSAA HDR frame with temporal antialiasing, half-resolution AO + neon haze, bloom pyramid and grade.
 import * as THREE from 'three';
 import {NEON,STREET,DETAIL} from './city.mjs';
 
@@ -16,6 +16,35 @@ export function view({scene,cam,rdr,world}){
  const tex=value=>({value}), texel=tex(new THREE.Vector2()), inverse=tex(new THREE.Matrix4()), camera=tex(new THREE.Matrix4()), range=tex(new THREE.Vector2());
  const DEPTH='uniform sampler2D depth;uniform vec2 range;float linear(vec2 u){float d=texture2D(depth,u).r;return range.x*range.y/(range.y-d*(range.y-range.x));}\n';
  const shared={depth:tex(hdr.depthTexture),range,texel};
+ // Temporal antialiasing: the lens shifts by a sub-pixel every frame and the history follows the camera through depth.
+ // Additive rain and beams lift alpha above one, which marks pixels whose history should fade quickly.
+ const past=[rt(HALF),rt(HALF)], before=new THREE.Matrix4(), now=new THREE.Matrix4(), stood=new THREE.Vector3(1e9,0,0);
+ const blend=pass({...shared,image:tex(hdr.texture),history:tex(null),inverse,camera,before:tex(before),size:tex(new THREE.Vector2()),fresh:tex(1)},`${DEPTH}
+  uniform sampler2D image,history;uniform mat4 inverse,camera,before;uniform vec2 texel,size;uniform float fresh;
+  vec3 pack(vec3 c){c=max(c,0.);c/=1.+max(c.r,max(c.g,c.b));return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
+  vec3 unpack(vec3 c){c=max(vec3(c.x+c.y-c.z,c.x+c.z,c.x-c.y-c.z),0.);return c/max(1.-max(c.r,max(c.g,c.b)),.004);}
+  vec3 past(vec2 u){ // Catmull-Rom keeps the history sharp while it is resampled.
+   vec2 p=u*size,c=floor(p-.5)+.5,f=p-c,a=f*(-.5+f*(1.-.5*f)),b=1.+f*f*(-2.5+1.5*f),d=f*(.5+f*(2.-1.5*f)),e=f*f*(-.5+.5*f),m=b+d;
+   vec2 l=(c-1.)*texel,r=(c+2.)*texel,q=(c+d/m)*texel;
+   vec4 s=vec4(texture2D(history,vec2(q.x,l.y)).rgb,1.)*m.x*a.y+vec4(texture2D(history,vec2(l.x,q.y)).rgb,1.)*a.x*m.y+vec4(texture2D(history,q).rgb,1.)*m.x*m.y
+    +vec4(texture2D(history,vec2(r.x,q.y)).rgb,1.)*e.x*m.y+vec4(texture2D(history,vec2(q.x,r.y)).rgb,1.)*m.x*e.y;
+   return max(s.rgb/s.a,0.);}
+  void main(){
+   vec3 mean=vec3(0.),square=vec3(0.),mine=vec3(0.);float quick=0.,near=1.;vec2 at=v;
+   for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
+    vec2 u=v+vec2(x,y)*texel;vec4 s=texture2D(image,u);vec3 c=pack(s.rgb);float d=texture2D(depth,u).r;
+    mean+=c;square+=c*c;if(x==0&&y==0){mine=c;quick=clamp((s.a-1.)*6.,0.,1.);}if(d<near){near=d;at=u;}
+   }
+   mean/=9.;vec3 spread=sqrt(max(square/9.-mean*mean,0.))*1.25;
+   vec4 p=inverse*vec4(at*2.-1.,1.,1.);p.xyz/=p.w;p=before*camera*vec4(p.xyz/-p.z*linear(at),1.);
+   vec2 u=v-at+p.xy/p.w*.5+.5;
+   bool lost=p.w<=0.||any(lessThan(u,vec2(0.)))||any(greaterThan(u,vec2(1.)));
+   vec3 old=pack(past(u)),gap=(old-mean)/max(spread,vec3(.0005));float over=max(abs(gap.x),max(abs(gap.y),abs(gap.z)));
+   old=mean+(old-mean)/max(over,1.);
+   gl_FragColor=vec4(unpack(mix(old,mine,lost?1.:max(fresh,mix(.08,.5,quick)))),1.);
+  }`);
+ const halton=(i,b)=>{let f=1,r=0;for(;i;i=Math.floor(i/b)){f/=b;r+=f*(i%b)}return r-.5};
+ let turn=0;
  const airPass=pass({...shared,inverse,camera,uVol:U.uVol,uTime:U.uTime,uWet:U.uWet},`precision highp sampler3D;${DEPTH}${NEON}
   uniform mat4 inverse,camera;uniform vec2 texel;uniform float uTime,uWet;
   vec3 at(vec2 u){vec4 p=inverse*vec4(u*2.-1.,1.,1.);p.xyz/=p.w;return p.xyz/-p.z*linear(u);}
@@ -31,7 +60,7 @@ export function view({scene,cam,rdr,world}){
    vec3 world=(camera*vec4(p,1.)).xyz,eye=camera[3].xyz,ray=world-eye;float len=min(length(ray),75.);ray=normalize(ray);
    vec3 haze=vec3(0.);
    for(int i=0;i<20;i++){float s=(float(i)+dither)/20.;s*=s;vec3 q=eye+ray*s*len;haze+=neon(q)*(2.*sqrt(s))*(.7+.3*sin(q.x*.21+uTime*.2)*sin(q.z*.27-uTime*.13))*exp(-(q.y-${STREET})*.07);}
-   gl_FragColor=vec4(haze/20.*len*mix(.0042,.0085,uWet),clamp(1.-occ*.17,.25,1.));
+   gl_FragColor=vec4(haze/20.*len*mix(.0042,.0085,uWet),clamp(1.-occ*.21,.16,1.));
   }`);
  const softPass=pass({...shared,image:tex(air.texture)},`${DEPTH}uniform sampler2D image;uniform vec2 texel;
   void main(){float z=linear(v),w=0.;vec4 c=vec4(0.);
@@ -55,14 +84,15 @@ export function view({scene,cam,rdr,world}){
    l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.08);c+=(1.-smoothstep(0.,.35,l))*vec3(-.002,.003,.009);
    c=pow(max(c,0.),vec3(1./2.2));
    float n=fract(sin(dot(gl_FragCoord.xy+fract(uTime)*91.7,vec2(12.9898,78.233)))*43758.5453);
-   gl_FragColor=vec4(c+(n-.5)*.018,1.);
+   gl_FragColor=vec4(c+(n-.5)*.008,1.);
   }`);
 
  function resize(w,h){
   hdr.setSize(w,h);mirror.setSize(Math.ceil(w*.75),Math.ceil(h*.75));
   for(const target of [air,soft])target.setSize(Math.ceil(w/2),Math.ceil(h/2));
   levels.forEach((target,i)=>target.setSize(Math.max(2,w>>i+1),Math.max(2,h>>i+1)));
-  texel.value.set(1/w,1/h);
+  for(const target of past)target.setSize(w,h);
+  texel.value.set(1/w,1/h);blend.uniforms.size.value.set(w,h);stood.x=1e9;
  }
  // Oblique near plane at street level: no clipping planes, so materials need no second program.
  const eye=new THREE.PerspectiveCamera(), look=new THREE.Vector3(), plane=new THREE.Plane(), clip=new THREE.Vector4(), corner=new THREE.Vector4();
@@ -86,10 +116,15 @@ export function view({scene,cam,rdr,world}){
   U.uRefOn.value=1;
  }
  function present(){
-  rdr.setRenderTarget(hdr);rdr.render(scene,cam);
-  inverse.value.copy(cam.projectionMatrixInverse);camera.value.copy(cam.matrixWorld);range.value.set(cam.near,cam.far);
+  const lens=cam.projectionMatrix.elements, x=lens[8], y=lens[9], [history,settled]=turn%2?past:[past[1],past[0]];
+  inverse.value.copy(cam.projectionMatrixInverse);now.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+  turn++;lens[8]+=halton(turn%8+1,2)*2/hdr.width;lens[9]+=halton(turn%8+1,3)*2/hdr.height;
+  rdr.setRenderTarget(hdr);rdr.render(scene,cam);lens[8]=x;lens[9]=y;
+  camera.value.copy(cam.matrixWorld);range.value.set(cam.near,cam.far);
+  blend.uniforms.history.value=history.texture;blend.uniforms.fresh.value=stood.distanceTo(cam.position)>3?1:0;
+  draw(blend,settled);before.copy(now);stood.copy(cam.position);grade.uniforms.image.value=settled.texture;
   draw(airPass,air);draw(softPass,soft);
-  let source=hdr;
+  let source=settled;
   levels.forEach((target,i)=>{down.uniforms.image.value=source.texture;down.uniforms.step.value.set(1/source.width,1/source.height);down.uniforms.cut.value=i?0:.95;draw(down,target);source=target});
   const clear=rdr.autoClear;rdr.autoClear=false;
   for(let i=levels.length-1;i>0;i--){up.uniforms.image.value=levels[i].texture;up.uniforms.step.value.set(1/levels[i].width,1/levels[i].height);draw(up,levels[i-1])}

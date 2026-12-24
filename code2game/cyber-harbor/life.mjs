@@ -31,12 +31,14 @@ export function life({scene,cam,world}){
 
  // Cars: one lofted shell; glass, lamps, shut lines and arches are drawn in body space by the shader.
  const roof=curve([[-2.2,.7],[-2.14,.9],[-1.75,.99],[-1.45,1.05],[-.85,1.4],[-.2,1.47],[.35,1.4],[1.08,1.0],[1.6,.92],[2.02,.79],[2.2,.6]]), plan=curve([[-2.2,.62],[-2.08,.78],[-1.6,.86],[0,.88],[1.5,.86],[2.0,.77],[2.2,.55]]), belt=curve([[-2.2,.62],[-1.9,.86],[-1,.93],[.9,.9],[1.7,.8],[2.2,.52]]);
- const hull=loft(Array.from({length:61},(_,i)=>{
+ const nose=(ring,s)=>[.99,.9,.6,.3,0].map(k=>ring.map(([x,y,z])=>[x+s*.05*Math.sqrt(1-k*k),y,z*k])); // Bumper faces close both ends.
+ const shell=Array.from({length:61},(_,i)=>{
   const x=-2.2*Math.cos(Math.PI*i/60),top=roof(x),shoulder=Math.min(belt(x),top-.03),w=plan(x),cabin=Math.max(0,top-shoulder-.1),half=[];
   for(let k=0;k<=9;k++){const t=k/9,y=.24+(shoulder-.24)*t;half.push([x,y,w*(.93+.07*Math.sin(Math.PI*Math.min(1,t*1.25)*.8)-.05*Math.max(0,t-.75)*4*.6)])}
   for(let k=1;k<=12;k++){const a=Math.PI/2*k/12,h=Math.sin(a)**.62,edge=Math.cos(a)**(cabin>.05?.42:.6);half.push([x,shoulder+(top-shoulder)*h,(w*.94-Math.min(.24,cabin*.55)*h)*edge])}
   return [...half,...half.slice(0,-1).reverse().map(([a,b,c])=>[a,b,-c])];
- }).reverse(),false);
+ });
+ const hull=loft([...nose(shell[0],-1).reverse(),...shell,...nose(shell[60],1)].reverse(),false);
  const paint=lit({roughness:.2,metalness:.3,envMapIntensity:1.6},{...local,header:local.header+'float cLamp,cBump;',color:`
   float ax=abs(vL.z),side=smoothstep(.45,.6,ax),gloss=1.;cBump=0.;cLamp=0.;vec3 paintC=diffuseColor.rgb;float w=fwidth(vL.x)+fwidth(vL.y)+.002;
   #define IN(a,b,v) (smoothstep(a-w,a+w,v)*(1.-smoothstep(b-w,b+w,v)))
