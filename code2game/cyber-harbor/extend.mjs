@@ -44,7 +44,7 @@ replace(' const NR=1400',` const obstacles=[];
     }
    }
    for(let i=0;i<24;i++)block(side*(185+i*10),9.31,0,3,.025,.15,0x586779);
-   block(side*160,8.0,0,60,3.2,10.6,0x0d1322);
+   block(side*160,8.4,0,60,3.2,10.6,0x0d1322);
    for(const z of [-5.2,5.2]) block(side*160,10.2,z,60,.25,.25,CY);
    for(let i=0;i<5;i++)for(let j=-4;j<=4;j++){
     if(j===0)continue;
@@ -75,6 +75,7 @@ replace(' const NR=1400',` const obstacles=[];
    });
    mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);
   }
+  for(const car of cars)car.visible=false;
   const actors=new THREE.Object3D(),parts=[
    [0,.45,0,3.8,.7,1.65,0x34455c],[.2,1,0,1.9,.65,1.45,0x172238],
    [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG]
@@ -94,10 +95,10 @@ replace(' const NR=1400',` const obstacles=[];
    const now=performance.now();elapsed+=Math.min(.1,(now-prev)/1000);prev=now;
    for(let i=0;i<N;i++){
     const sign=i%2?1:-1,x=((i*53+elapsed*(8+i%3))%800-400)*sign,z=sign*2.5;
-    parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,9.6+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
+    parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,(Math.abs(x)<190?10:9.2)+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
    }
    for(let i=0;i<48;i++){
-    const side=i%2?1:-1,lane=Math.floor(i/2)%5,x=side*(218.5+lane*45),z=(i*29+elapsed*(1+i%3*.2))%320-160;
+    const side=i%2?1:-1,lane=Math.floor(i/2)%5,x=side*(212.5+lane*45+5.2),z=(i*29+elapsed*(1+i%3*.2))%320-160;
     put(people,i,x,10.05,z,.42,1.3,.32);
     put(heads,i,x,10.9,z,1,1,1);
    }
@@ -117,7 +118,7 @@ replace(' const NR=1400',` const obstacles=[];
   addEventListener('keydown',e=>{keys.add(e.code);if(walk&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault()});
   addEventListener('keyup',e=>keys.delete(e.code));
   addEventListener('blur',()=>keys.clear());
-  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement===el){walk=true;controls.enabled=false;if(!spawned){saved.set(0,10.8,0);yaw=-Math.PI/2;pitch=0;spawned=true}cam.position.copy(saved);last=performance.now()}else{if(walk)saved.copy(cam.position);walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
+  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement===el){walk=true;controls.enabled=false;if(!spawned){saved.set(0,11.7,0);yaw=-Math.PI/2;pitch=0;spawned=true}cam.position.copy(saved);last=performance.now()}else{if(walk)saved.copy(cam.position);walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
   document.addEventListener('mousemove',e=>{if(document.pointerLockElement===el){yaw-=e.movementX*.002;pitch=Math.max(-1.45,Math.min(1.45,pitch-e.movementY*.002))}});
  }
  function move(){
@@ -129,7 +130,7 @@ replace(' const NR=1400',` const obstacles=[];
   const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=190&&Math.abs(z)<=175)&&!obstacles.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
   if(valid(x,cam.position.z))cam.position.x=x;
   if(valid(cam.position.x,z))cam.position.z=z;
-  cam.position.y=Math.abs(cam.position.x)>=190?10.9:11.3;
+  cam.position.y=11.7-.8*Math.max(0,Math.min(1,(Math.abs(cam.position.x)-180)/10));
  }
  if(controls){
   cam.position.set(-75,35,160);controls.target.set(0,26,0);
