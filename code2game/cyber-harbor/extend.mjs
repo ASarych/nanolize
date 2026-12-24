@@ -85,6 +85,24 @@ replace(' const NR=1400',` const obstacles=[];
    }
    for(const z of [-8,8]) block(side*45,-4,z,5,8,5,0x18233c);
   }
+  // Bridge exit to first junction, both banks.
+  for(const side of [-1,1]){
+   for(const z of [-7.2,7.2]){
+    block(side*201,9.38,z,42,.32,2.4,0x28344a);
+    for(let x=184;x<=222;x+=9){
+     block(side*x,11.5,z,.16,4,.16,0x34455c);
+     block(side*x,13.45,z*.83,.65,.16,1.8,0xffd6a0);
+     const lamp=new THREE.PointLight(0xffcf99,95,22,2);
+     lamp.position.set(side*x,13.25,z*.83);scene.add(lamp);
+    }
+   }
+   for(let j=-4;j<=4;j++)block(side*205,9.33,j*1.05,.55,.025,.65,0xa3b1bf);
+   for(const z of [-12,12]){
+    const lamp=new THREE.PointLight(z<0?CY:MG,140,26,2);
+    lamp.position.set(side*193,12,z);scene.add(lamp);
+   }
+  }
+  scene.add(new THREE.HemisphereLight(0x91b6ef,0x35203b,.75));
   const asphalt=canvas(128,128,g=>{
    g.fillStyle='#182033';g.fillRect(0,0,128,128);
    for(let i=0;i<2200;i++){
@@ -97,11 +115,11 @@ replace(' const NR=1400',` const obstacles=[];
   const wet=new THREE.MeshBasicMaterial({map:asphalt,color:0xffffff});
   wet.onBeforeCompile=shader=>{
    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <project_vertex>','#include <project_vertex>\\n vStreet=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
-   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065);');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); float exitMask=1.-smoothstep(28.,65.,abs(abs(vStreet.x)-193.)); float pools=pow(.5+.5*cos((abs(vStreet.x)-184.)*6.283185/9.),5.)*exp(-abs(lane-6.)*.3)*exitMask; diffuseColor.rgb+=pools*vec3(.22,.13,.065); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065);');
   };
   const dummy=new THREE.Object3D();
   for(const [color,items] of batches){
-   const mesh=new THREE.InstancedMesh(BOX,color===0x0d1322?wet:new THREE.MeshBasicMaterial({color}),items.length);
+   const mesh=new THREE.InstancedMesh(BOX,color===0x0d1322?wet:[CY,MG,0xffc783,0xffd6a0].includes(color)?new THREE.MeshBasicMaterial({color}):new THREE.MeshStandardMaterial({color,roughness:.72,metalness:.15}),items.length);
    items.forEach(([x,y,z,w,h,d],i)=>{
     dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
    });
