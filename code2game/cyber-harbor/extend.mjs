@@ -67,6 +67,15 @@ replace(' const NR=1400',` const obstacles=[];
      }
     }
     block(x,9.2+h+.6,z,w*.85,1.2,d*.85,0x28344a);
+    block(x,10.8,z,w+.5,3.2,d+.5,0x263449);
+    for(const k of [-1,1]){
+     for(const q of [-1,1]){
+      block(x+k*w*.46,9.2+h/2,z+q*d*.46,.7,h,.7,0x34455c);
+     }
+     block(x+k*(w/2+.3),12.55,z,.35,.18,d*.8,i%2?CY:MG);
+     block(x,12.55,z+k*(d/2+.3),w*.8,.18,.35,i%2?CY:MG);
+    }
+    block(x,11,z+d/2+.29,3,2.7,.12,0x0d1322);
    }
    for(const z of [-8,8]) block(side*45,-4,z,5,8,5,0x18233c);
   }
@@ -79,9 +88,14 @@ replace(' const NR=1400',` const obstacles=[];
   });
   asphalt.wrapS=asphalt.wrapT=THREE.RepeatWrapping;
   asphalt.repeat.set(24,24);
+  const wet=new THREE.MeshBasicMaterial({map:asphalt,color:0xffffff});
+  wet.onBeforeCompile=shader=>{
+   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <project_vertex>','#include <project_vertex>\\n vStreet=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065);');
+  };
   const dummy=new THREE.Object3D();
   for(const [color,items] of batches){
-   const mesh=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial(color===0x0d1322?{color:0xffffff,map:asphalt}:{color}),items.length);
+   const mesh=new THREE.InstancedMesh(BOX,color===0x0d1322?wet:new THREE.MeshBasicMaterial({color}),items.length);
    items.forEach(([x,y,z,w,h,d],i)=>{
     dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
    });
@@ -94,7 +108,8 @@ replace(' const NR=1400',` const obstacles=[];
    ...[-1,1].flatMap(a=>[-1,1].map(b=>[a*1.18,.24,b*.82,.64,.48,.22,0x080b12]))
   ],N=32;
   const fleets=parts.map(p=>{
-   const m=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
+   const wheel=p[6]===0x080b12;
+   const m=new THREE.InstancedMesh(wheel?new THREE.CylinderGeometry(.5,.5,1,12).rotateX(Math.PI/2):BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
    m.frustumCulled=false;scene.add(m);return m;
   });
   const people=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x71829a}),48);
