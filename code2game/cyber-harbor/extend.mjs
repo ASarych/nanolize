@@ -13,16 +13,16 @@ function replace(a,b){
 }
 replace("import * as THREE from 'three'", "import * as THREE from 'three'\nimport {OrbitControls} from 'three/addons/controls/OrbitControls.js'");
 replace('window.initFilm=async(W,H)=>{','window.initFilm=async(W,H,interactive=false)=>{\n s=7');
-replace(' const NR=1400',` const obstacles=[];
+replace(' const NR=1400',` const obstacles=[], roadY=x=>10-.72*Math.max(0,Math.min(1,(Math.abs(x)-180)/10));
  let updateTraffic=()=>{},reflectStreet=()=>{};
  if(interactive){
   // Full-volume shoreline buildings and bridge approaches on both ends.
   let seed=91;
   const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
   const batches=new Map();
-  const block=(x,y,z,w,h,d,c)=>{
+  const block=(x,y,z,w,h,d,c,tilt=0)=>{
    if(!batches.has(c))batches.set(c,[]);
-   batches.get(c).push([x,y,z,w,h,d]);
+   batches.get(c).push([x,y,z,w,h,d,tilt]);
   };
   for(const side of [-1,1]){
    block(side*280,4.6,0,300,9.2,360,0x111827);
@@ -44,7 +44,8 @@ replace(' const NR=1400',` const obstacles=[];
     }
    }
    for(let i=0;i<24;i++)block(side*(185+i*10),9.31,0,3,.025,.15,0x586779);
-   block(side*160,8.4,0,60,3.2,10.6,0x0d1322);
+   block(side*155,8.4,0,50,3.2,10.6,0x0d1322);
+   block(side*185,roadY(185)-.1,0,10,.2,10.6,0x0d1322,-side*Math.atan(.072));
    for(const z of [-5.2,5.2]) block(side*160,10.2,z,60,.25,.25,CY);
    for(let i=0;i<5;i++)for(let j=-4;j<=4;j++){
     if(j===0)continue;
@@ -81,7 +82,17 @@ replace(' const NR=1400',` const obstacles=[];
      block(x+k*(w/2+.3),12.55,z,.35,.18,d*.8,i%2?CY:MG);
      block(x,12.55,z+k*(d/2+.3),w*.8,.18,.35,i%2?CY:MG);
     }
-    block(x,11,z+d/2+.29,3,2.7,.12,0x0d1322);
+    block(x,11,z+d/2+.29,3,2.7,.12,0x172238);
+    if(i<2&&Math.abs(j)===1){
+     const front=x+side*(i===0?1:-1)*(w/2+.31);
+     for(const offset of [-4,0,4]){
+      block(front,11,z+offset,.16,2.35,3.8,0x192938);
+      block(front,10.97,z+offset,.35,1.82,3.3,0xc1905b);
+      for(const mullion of [-1.1,0,1.1])block(front,11,z+offset+mullion,.47,2.06,.07,0x263449);
+      block(front,10.02,z+offset,.62,.18,3.73,0x28344a);
+     }
+     block(front,12.2,z,.82,.21,12.4,0x34455c);
+    }
    }
    for(const z of [-8,8]) block(side*45,-4,z,5,8,5,0x18233c);
   }
@@ -96,6 +107,15 @@ replace(' const NR=1400',` const obstacles=[];
      lamp.position.set(side*x,13.25,z*.83);scene.add(lamp);
     }
    }
+   for(const edge of [-1,1]){
+    const curb=side*212.5+edge*5.1;
+    for(const bank of [-1,1]){
+     block(curb,9.29,bank*21,1.35,.18,22,0x28344a);
+     for(let z=11;z<32;z+=2)block(curb,9.386,bank*z,1.35,.015,.022,0x34455c);
+     block(curb-edge*.74,9.296,bank*13,.48,.04,.94,0x34455c);
+     for(let rib=-2;rib<=2;rib++)block(curb-edge*.74,9.318,bank*13+rib*.15,.43,.009,.028,0x192938);
+    }
+   }
    for(let j=-4;j<=4;j++)block(side*205,9.33,j*1.05,.55,.025,.65,0xa3b1bf);
    for(const z of [-12,12]){
     const lamp=new THREE.PointLight(z<0?CY:MG,140,26,2);
@@ -106,38 +126,69 @@ replace(' const NR=1400',` const obstacles=[];
   const asphalt=canvas(128,128,g=>{
    g.fillStyle='#182033';g.fillRect(0,0,128,128);
    for(let i=0;i<2200;i++){
-    const v=20+Math.floor(rnd()*35);
+    const v=12+Math.floor(rnd()*19);
     g.fillStyle='rgb('+v+','+(v+5)+','+(v+12)+')';g.fillRect(rnd()*128,rnd()*128,1,1);
    }
   });
   asphalt.wrapS=asphalt.wrapT=THREE.RepeatWrapping;
-  asphalt.repeat.set(24,24);
   const streetRT=new THREE.WebGLRenderTarget(Math.ceil(W/2),Math.ceil(H/2)),streetCam=cam.clone(),streetMatrix=new THREE.Matrix4(),streetActive={value:0};
+  const roadVertex=shader=>shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\\n varying vec3 vStreet;')
+   .replace('#include <project_vertex>','#include <project_vertex>\\n vStreet=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
+  const masonry=(color)=>{
+   const material=new THREE.MeshStandardMaterial({color,roughness:.78,metalness:.05});
+   material.onBeforeCompile=shader=>{
+    roadVertex(shader);
+    shader.fragmentShader=shader.fragmentShader
+     .replace('#include <common>','#include <common>\\n varying vec3 vStreet;')
+     .replace('#include <color_fragment>',[
+      '#include <color_fragment>',
+      'vec3 n=abs(normalize(cross(dFdx(vStreet),dFdy(vStreet))));',
+      'vec2 p=vec2(n.x>n.z?vStreet.z:vStreet.x,n.y>.8?vStreet.z:vStreet.y);',
+      'vec2 cell=vec2(p.x*2.+.5*mod(floor(p.y*3.),2.),p.y*3.);',
+      'vec2 f=fract(cell),aa=max(fwidth(cell),vec2(.002));',
+      'vec2 joint=smoothstep(vec2(.035),vec2(.035)+aa,min(f,1.-f));',
+      'float variation=fract(sin(dot(floor(cell),vec2(12.9898,78.233)))*43758.5453);',
+      'float detail=1.-smoothstep(.03,.3,max(aa.x,aa.y));',
+      'diffuseColor.rgb*=mix(1.,mix(.64,.93+variation*.14,joint.x*joint.y),detail);'
+     ].join('\\n'));
+   };
+   return material;
+  };
   const wet=new THREE.MeshBasicMaterial({map:asphalt,color:0xffffff});
   wet.onBeforeCompile=shader=>{
    shader.uniforms.streetActive=streetActive;shader.uniforms.streetMap={value:streetRT.texture};shader.uniforms.streetMatrix={value:streetMatrix};
-   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <project_vertex>','#include <project_vertex>\\n vStreet=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
-   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet; uniform float streetActive; uniform sampler2D streetMap; uniform mat4 streetMatrix;').replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); float exitMask=1.-smoothstep(28.,65.,abs(abs(vStreet.x)-193.)); float pools=pow(.5+.5*cos((abs(vStreet.x)-184.)*6.283185/9.),5.)*exp(-abs(lane-6.)*.3)*exitMask; diffuseColor.rgb+=pools*vec3(.22,.13,.065); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065); vec4 clip=streetMatrix*vec4(vStreet,1.); vec2 uv=clip.xy/clip.w*.5+.5; float fresnel=pow(1.-abs(normalize(cameraPosition-vStreet).y),3.); float mask=smoothstep(.55,.75,sin(vStreet.x*.21)*sin(vStreet.z*.37)*.5+.5); if(streetActive>.5 && clip.w>0. && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(streetMap,uv+vec2(sin(vStreet.z*19.),cos(vStreet.x*17.))*.001).rgb,exitMask*mask*(.18+.65*fresnel));');
+   roadVertex(shader);
+   shader.fragmentShader=shader.fragmentShader
+    .replace('#include <common>','#include <common>\\n varying vec3 vStreet; uniform float streetActive; uniform sampler2D streetMap; uniform mat4 streetMatrix;')
+    .replace('#include <map_fragment>','diffuseColor*=texture2D(map,vStreet.xz*.72);')
+    .replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); float exitMask=1.-smoothstep(28.,65.,abs(abs(vStreet.x)-193.)); float pools=pow(.5+.5*cos((abs(vStreet.x)-184.)*6.283185/9.),5.)*exp(-abs(lane-6.)*.3)*exitMask; diffuseColor.rgb+=pools*vec3(.13,.08,.04); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065); vec4 clip=streetMatrix*vec4(vStreet,1.); vec2 uv=clip.xy/clip.w*.5+.5; float fresnel=pow(1.-abs(normalize(cameraPosition-vStreet).y),3.); float mask=smoothstep(.48,.72,sin(vStreet.x*.21)*sin(vStreet.z*.37)*.5+.5)*(1.-smoothstep(.04,.15,abs(vStreet.y-9.28))); if(streetActive>.5 && clip.w>0. && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(streetMap,uv+vec2(sin(vStreet.z*19.),cos(vStreet.x*17.))*.001).rgb,exitMask*mask*(.16+.52*fresnel));');
   };
   const dummy=new THREE.Object3D();
   let roadMesh;
+  const stone=[0x172238,0x202b40,0x25303a,0x192938,0x263449,0x28344a];
   for(const [color,items] of batches){
-   const mesh=new THREE.InstancedMesh(BOX,color===0x0d1322?wet:[CY,MG,0xffc783,0xffd6a0].includes(color)?new THREE.MeshBasicMaterial({color}):new THREE.MeshStandardMaterial({color,roughness:.72,metalness:.15}),items.length);
-   items.forEach(([x,y,z,w,h,d],i)=>{
-    dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+   const material=color===0x0d1322?wet:stone.includes(color)?masonry(color):
+    [CY,MG,0xffc783,0xffd6a0].includes(color)?new THREE.MeshBasicMaterial({color}):
+    new THREE.MeshStandardMaterial({color,roughness:.72,metalness:.15,emissive:color===0xc1905b?0xc1905b:0,emissiveIntensity:.38});
+   const mesh=new THREE.InstancedMesh(BOX,material,items.length);
+   items.forEach(([x,y,z,w,h,d,tilt],i)=>{
+    dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.z=tilt;dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
    });
    mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);if(color===0x0d1322)roadMesh=mesh;
   }
+  streetCam.layers.set(0);
+  const streetClip=[new THREE.Plane(new THREE.Vector3(0,1,0),-9.28)],streetLook=new THREE.Vector3();
   reflectStreet=()=>{
    streetActive.value=0;
    if(Math.abs(cam.position.x)<125||Math.abs(cam.position.x)>270||cam.position.y<=9.28)return;
    streetCam.position.copy(cam.position);streetCam.position.y=18.56-cam.position.y;
-   const look=new THREE.Vector3();cam.getWorldDirection(look);look.y=-look.y;
-   streetCam.up.set(0,1,0);streetCam.lookAt(streetCam.position.clone().add(look));streetCam.updateMatrixWorld();
+   cam.getWorldDirection(streetLook);streetLook.y=-streetLook.y;
+   streetCam.lookAt(streetLook.add(streetCam.position));streetCam.updateMatrixWorld();
    streetActive.value=1;
    streetMatrix.multiplyMatrices(streetCam.projectionMatrix,streetCam.matrixWorldInverse);
    const old=rdr.getRenderTarget(),planes=rdr.clippingPlanes;
-   roadMesh.visible=false;rdr.clippingPlanes=[new THREE.Plane(new THREE.Vector3(0,1,0),-9.28)];
+   roadMesh.visible=false;rdr.clippingPlanes=streetClip;
    try{rdr.setRenderTarget(streetRT);rdr.render(scene,streetCam)}
    finally{rdr.setRenderTarget(old);rdr.clippingPlanes=planes;roadMesh.visible=true}
   };
@@ -149,7 +200,6 @@ replace(' const NR=1400',` const obstacles=[];
   roadMesh.visible=false;cube.update(rdr,scene);roadMesh.visible=true;
   const pmrem=new THREE.PMREMGenerator(rdr),env=pmrem.fromCubemap(probe.texture);
   scene.environment=env.texture;pmrem.dispose();probe.dispose();
-  for(const car of cars)car.visible=false;
   const shadowTex=canvas(64,64,g=>{
    const gradient=g.createRadialGradient(32,32,0,32,32,32);
    gradient.addColorStop(0,'rgba(0,0,0,.65)');gradient.addColorStop(1,'rgba(0,0,0,0)');
@@ -158,14 +208,24 @@ replace(' const NR=1400',` const obstacles=[];
   const shadows=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}),80);
   shadows.frustumCulled=false;scene.add(shadows);
   const actors=new THREE.Object3D(),parts=[
-   [0,.45,0,3.8,.7,1.65,0x34455c],[.2,1,0,1.9,.65,1.45,0x172238],
-   [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG],
+   [0,.45,0,3.8,.7,1.65,0xa4aab1],[.06,.95,0,1.99,.63,1.38,0x26354d],
+   [1.83,.52,0,.08,.17,1.28,0xffefd2],[-1.83,.53,0,.08,.15,1.28,0xff3959],
    ...[-1,1].flatMap(a=>[-1,1].map(b=>[a*1.18,.24,b*.82,.64,.48,.22,0x080b12]))
   ],N=32;
-  const wheelGeo=new THREE.CylinderGeometry(.5,.5,1,12).rotateX(Math.PI/2);
-  const fleets=parts.map(p=>{
-   const wheel=p[6]===0x080b12;
-   const m=new THREE.InstancedMesh(wheel?wheelGeo:BOX,[CY,MG].includes(p[6])?new THREE.MeshBasicMaterial({color:p[6]}):new THREE.MeshStandardMaterial({color:p[6],metalness:p===parts[0]?.65:.1,roughness:p===parts[0]?.28:.65}),N);
+  const profile=points=>{
+   const outline=new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(x,y)));
+   outline.closePath();
+   return new THREE.ExtrudeGeometry(outline,{depth:.94,bevelThickness:.03,bevelSize:.018,bevelSegments:2}).translate(0,0,-.47);
+  };
+  const carGeo=[
+   profile([[-.49,-.3],[-.49,.03],[-.41,.28],[-.18,.38],[.31,.34],[.46,.19],[.49,-.21],[.39,-.43],[-.39,-.43]]),
+   profile([[-.5,-.45],[-.34,.08],[-.13,.45],[.21,.44],[.47,-.21],[.5,-.45]])
+  ];
+  const wheelGeo=new THREE.CylinderGeometry(.5,.5,1,16).rotateX(Math.PI/2);
+  const fleets=parts.map((p,i)=>{
+   const material=i===2||i===3?new THREE.MeshBasicMaterial({color:p[6]}):
+    new THREE.MeshStandardMaterial({color:p[6],metalness:i===0?.65:.1,roughness:i<2?.28:.65});
+   const m=new THREE.InstancedMesh(carGeo[i]??(i>=4?wheelGeo:BOX),material,N);
    if(p===parts[0])for(let i=0;i<N;i++)m.setColorAt(i,new THREE.Color([0x94a8bc,0x527d99,0x99627e,0x83948a][i%4]));
    m.frustumCulled=false;scene.add(m);return m;
   });
@@ -182,8 +242,9 @@ replace(' const NR=1400',` const obstacles=[];
    const now=performance.now();elapsed+=Math.min(.1,(now-prev)/1000);prev=now;
    for(let i=0;i<N;i++){
     const sign=i%2?1:-1,x=((Math.floor(i/2)*50+elapsed*9)%800-400)*sign,z=sign*2.5;
-    put(shadows,i,x,Math.abs(x)<190?10.025:9.32,z,4.8,1,2.5);
-    parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,(Math.abs(x)<190?10:9.2)+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
+    const road=roadY(x);
+    put(shadows,i,x,road+.025,z,4.8,1,2.5);
+    parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,road+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
    }
    for(let i=0;i<48;i++){
     const side=i%2?1:-1,lane=Math.floor(i/2)%5,x=side*(212.5+lane*45+5.2),z=(i*29+elapsed*(1+i%3*.2))%320-160;
@@ -207,9 +268,9 @@ replace(' const NR=1400',` const obstacles=[];
    a.addColorStop(0,'rgba(255,255,255,.85)');a.addColorStop(.18,'rgba(255,255,255,.24)');a.addColorStop(1,'rgba(255,255,255,0)');
    g.fillStyle=a;g.fillRect(0,0,64,64);
   });
-  const halos=new THREE.SpriteMaterial({map:haloTex,color:0xffcf99,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
+  const halos=new THREE.SpriteMaterial({map:haloTex,color:0xffcf99,opacity:.75,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
   for(const side of [-1,1])for(const z of [-7.2,7.2])for(let x=184;x<=222;x+=9){
-   const glow=new THREE.Sprite(halos);glow.position.set(side*x,13.45,z*.83);glow.scale.set(3.5,3.5,1);scene.add(glow);
+   const glow=new THREE.Sprite(halos);glow.position.set(side*x,13.45,z*.83);glow.scale.set(2.5,2.5,1);scene.add(glow);
   }
   scene.fog.density=.0026;
  }
@@ -219,8 +280,12 @@ replace(' const NR=1400',` const obstacles=[];
  const keys=new Set(),dir=new THREE.Vector3();
  if(interactive){
   const el=rdr.domElement;
-  el.addEventListener('dblclick',()=>{el.requestPointerLock()});
-  addEventListener('keydown',e=>{keys.add(e.code);if(walk&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault()});
+  el.addEventListener('dblclick',()=>{if(!walk)el.requestPointerLock()?.catch(error=>console.warn(error))});
+  addEventListener('keydown',e=>{
+   if(walk&&e.code==='Escape'){document.exitPointerLock();return}
+   keys.add(e.code);
+   if(walk&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  });
   addEventListener('keyup',e=>keys.delete(e.code));
   addEventListener('blur',()=>keys.clear());
   document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement===el){walk=true;controls.enabled=false;if(!spawned){saved.set(0,11.7,0);yaw=-Math.PI/2;pitch=0;spawned=true}cam.position.copy(saved);last=performance.now()}else{if(walk)saved.copy(cam.position);walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
@@ -236,7 +301,7 @@ replace(' const NR=1400',` const obstacles=[];
   if(valid(x,cam.position.z))cam.position.x=x;
   if(valid(cam.position.x,z))cam.position.z=z;
   phase+=dt*Math.hypot(f,r)* (keys.has('ShiftLeft')||keys.has('ShiftRight')?13:8);
-  const eye=11.7-.8*Math.max(0,Math.min(1,(Math.abs(cam.position.x)-180)/10))+((f||r)? .035*Math.sin(phase):0);
+  const eye=roadY(cam.position.x)+1.7+((f||r)? .035*Math.sin(phase):0);
   cam.position.y+=(eye-cam.position.y)*(1-Math.exp(-dt*12));
  }
  if(controls){
