@@ -254,12 +254,21 @@ replace('rdr.setRenderTarget(rt);rdr.render(scene,mir);','rdr.setRenderTarget(rt
 replace(' const BOX=new THREE.BoxGeometry()',` let present=()=>rdr.render(scene,cam);
  if(interactive){
   const hdr=new THREE.WebGLRenderTarget(W,H,{type:THREE.HalfFloatType});
-  const post=new THREE.Scene(),screen=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
-  const mat=new THREE.ShaderMaterial({uniforms:{image:{value:hdr.texture},pixel:{value:new THREE.Vector2(1/W,1/H)}},
-   vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-   fragmentShader:'uniform sampler2D image;uniform vec2 pixel;varying vec2 v;void main(){vec3 c=texture2D(image,v).rgb,b=vec3(0.);for(int i=0;i<8;i++){float a=float(i)*.785398;vec2 d=vec2(cos(a),sin(a))*pixel;for(int j=1;j<=3;j++){vec3 q=texture2D(image,v+d*float(j*j)*3.).rgb;b+=max(q-vec3(.65),vec3(0.));}}c+=b*.018;c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}'});
-  post.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),mat));
-  present=()=>{rdr.setRenderTarget(hdr);rdr.render(scene,cam);rdr.setRenderTarget(null);rdr.render(post,screen)};
+  const bw=Math.ceil(W/4),bh=Math.ceil(H/4),target=()=>new THREE.WebGLRenderTarget(bw,bh,{type:THREE.HalfFloatType,depthBuffer:false});
+  const bloom=target(),scratch=target(),post=new THREE.Scene(),screen=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  const vertexShader='varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
+  const pass=(fragmentShader,uniforms)=>new THREE.ShaderMaterial({vertexShader,fragmentShader,uniforms,depthTest:false,depthWrite:false});
+  const extract=pass('uniform sampler2D image;uniform vec2 pixel;varying vec2 v;void main(){vec3 c=vec3(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){vec3 q=texture2D(image,v+vec2(float(x),float(y))*pixel).rgb;c+=q*smoothstep(.55,1.2,max(q.r,max(q.g,q.b)));}gl_FragColor=vec4(c/9.,1.);}',{image:{value:hdr.texture},pixel:{value:new THREE.Vector2(1/W,1/H)}});
+  const blur=pass('uniform sampler2D image;uniform vec2 stepUV;varying vec2 v;void main(){vec3 c=texture2D(image,v).rgb*.227027;for(int i=1;i<=2;i++){float d=i==1?1.384615:3.230769,w=i==1?.316216:.070270;c+=(texture2D(image,v+stepUV*d).rgb+texture2D(image,v-stepUV*d).rgb)*w;}gl_FragColor=vec4(c,1.);}',{image:{value:bloom.texture},stepUV:{value:new THREE.Vector2()}});
+  const mat=pass('uniform sampler2D image,glowMap;varying vec2 v;void main(){vec3 c=texture2D(image,v).rgb+texture2D(glowMap,v).rgb*.35;c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}',{image:{value:hdr.texture},glowMap:{value:bloom.texture}});
+  const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mat);quad.frustumCulled=false;post.add(quad);
+  const drawPass=(material,output)=>{quad.material=material;rdr.setRenderTarget(output);rdr.render(post,screen)};
+  present=()=>{
+   rdr.setRenderTarget(hdr);rdr.render(scene,cam);drawPass(extract,bloom);
+   blur.uniforms.image.value=bloom.texture;blur.uniforms.stepUV.value.set(1/bw,0);drawPass(blur,scratch);
+   blur.uniforms.image.value=scratch.texture;blur.uniforms.stepUV.value.set(0,1/bh);drawPass(blur,bloom);
+   drawPass(mat,null);
+  };
  }
  const BOX=new THREE.BoxGeometry()`);
 replace('rdr.setRenderTarget(null);rdr.render(scene,cam)','rdr.setRenderTarget(null);present()');
