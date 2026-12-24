@@ -70,9 +70,18 @@ replace(' const NR=1400',` const obstacles=[];
    }
    for(const z of [-8,8]) block(side*45,-4,z,5,8,5,0x18233c);
   }
+  const asphalt=canvas(128,128,g=>{
+   g.fillStyle='#182033';g.fillRect(0,0,128,128);
+   for(let i=0;i<2200;i++){
+    const v=20+Math.floor(rnd()*35);
+    g.fillStyle='rgb('+v+','+(v+5)+','+(v+12)+')';g.fillRect(rnd()*128,rnd()*128,1,1);
+   }
+  });
+  asphalt.wrapS=asphalt.wrapT=THREE.RepeatWrapping;
+  asphalt.repeat.set(24,24);
   const dummy=new THREE.Object3D();
   for(const [color,items] of batches){
-   const mesh=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color}),items.length);
+   const mesh=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial(color===0x0d1322?{color:0xffffff,map:asphalt}:{color}),items.length);
    items.forEach(([x,y,z,w,h,d],i)=>{
     dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
    });
@@ -81,7 +90,8 @@ replace(' const NR=1400',` const obstacles=[];
   for(const car of cars)car.visible=false;
   const actors=new THREE.Object3D(),parts=[
    [0,.45,0,3.8,.7,1.65,0x34455c],[.2,1,0,1.9,.65,1.45,0x172238],
-   [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG]
+   [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG],
+   ...[-1,1].flatMap(a=>[-1,1].map(b=>[a*1.18,.24,b*.82,.64,.48,.22,0x080b12]))
   ],N=32;
   const fleets=parts.map(p=>{
    const m=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
@@ -119,7 +129,7 @@ replace(' const NR=1400',` const obstacles=[];
   scene.add(dome);
  }
  const controls=interactive?new OrbitControls(cam,rdr.domElement):null;
- let walk=false,last=0,yaw=0,pitch=0,spawned=false;
+ let walk=false,last=0,yaw=0,pitch=0,spawned=false,phase=0;
  const saved=new THREE.Vector3();
  const keys=new Set(),dir=new THREE.Vector3();
  if(interactive){
@@ -140,7 +150,9 @@ replace(' const NR=1400',` const obstacles=[];
   const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=190&&Math.abs(z)<=175)&&!obstacles.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
   if(valid(x,cam.position.z))cam.position.x=x;
   if(valid(cam.position.x,z))cam.position.z=z;
-  cam.position.y=11.7-.8*Math.max(0,Math.min(1,(Math.abs(cam.position.x)-180)/10));
+  phase+=dt*Math.hypot(f,r)* (keys.has('ShiftLeft')||keys.has('ShiftRight')?13:8);
+  const eye=11.7-.8*Math.max(0,Math.min(1,(Math.abs(cam.position.x)-180)/10))+((f||r)? .035*Math.sin(phase):0);
+  cam.position.y+=(eye-cam.position.y)*(1-Math.exp(-dt*12));
  }
  if(controls){
   cam.position.set(-75,35,160);controls.target.set(0,26,0);
