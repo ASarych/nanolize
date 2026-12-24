@@ -44,13 +44,35 @@ replace(' const NR=1400',` if(interactive){
   scene.add(dome);
  }
  const controls=interactive?new OrbitControls(cam,rdr.domElement):null;
+ let walk=false,last=0,yaw=0,pitch=0;
+ const keys=new Set(),dir=new THREE.Vector3();
+ if(interactive){
+  const el=rdr.domElement;
+  el.addEventListener('dblclick',()=>{walk=true;controls.enabled=false;cam.position.set(0,10.8,0);yaw=-Math.PI/2;pitch=0;el.requestPointerLock()});
+  addEventListener('keydown',e=>{keys.add(e.code);if(walk&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault()});
+  addEventListener('keyup',e=>keys.delete(e.code));
+  addEventListener('blur',()=>keys.clear());
+  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==el){walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
+  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===el){yaw-=e.movementX*.002;pitch=Math.max(-1.45,Math.min(1.45,pitch-e.movementY*.002))}});
+ }
+ function move(){
+  const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
+  cam.rotation.set(pitch,yaw,0,'YXZ');
+  const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),r=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+  const speed=(keys.has('ShiftLeft')?16:7)*dt/(Math.hypot(f,r)||1);
+  const x=cam.position.x+speed*(r*Math.cos(yaw)-f*Math.sin(yaw)),z=cam.position.z-speed*(r*Math.sin(yaw)+f*Math.cos(yaw));
+  const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=170&&Math.abs(z)<=175);
+  if(valid(x,cam.position.z))cam.position.x=x;
+  if(valid(cam.position.x,z))cam.position.z=z;
+  cam.position.y=10.8;
+ }
  if(controls){
   cam.position.set(-75,35,160);controls.target.set(0,26,0);
   controls.minDistance=5;controls.maxDistance=650;
   controls.maxPolarAngle=Math.PI/2-.015;controls.enableDamping=true;controls.update();
  }
  const NR=1400`);
-replace('cam.position.copy(p);cam.lookAt(l);mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)',`if(controls){controls.update();p.copy(cam.position);cam.getWorldDirection(l).add(p)}
+replace('cam.position.copy(p);cam.lookAt(l);mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)',`if(controls){if(walk)move();else controls.update();p.copy(cam.position);cam.getWorldDirection(l).add(p)}
   else{cam.position.copy(p);cam.lookAt(l)}
   mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)`);
 replace('fade.material.opacity=max(1-t/.5,(t-11.4)/.6,0)','fade.material.opacity=interactive?0:max(1-t/.5,(t-11.4)/.6,0);if(interactive)caps.forEach(c=>c.material.opacity=0)');
