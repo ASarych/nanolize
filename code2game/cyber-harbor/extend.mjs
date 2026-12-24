@@ -23,20 +23,38 @@ replace(' const NR=1400',` const obstacles=[];
    m.position.set(x,y,z);m.scale.set(w,h,d);scene.add(m);return m;
   };
   for(const side of [-1,1]){
-   block(side*280,3,0,300,6,360,0x111827);
-   block(side*160,8,0,60,3.2,10.6,0x0d1322);
+   block(side*280,4.6,0,300,9.2,360,0x111827);
+   block(side*300,9.24,0,240,.08,12,0x0d1322);
+   for(let i=0;i<5;i++){
+    const x=side*(212.5+i*45);
+    block(x,9.24,0,9,.08,350,0x0d1322);
+    for(let j=-16;j<=16;j++)if(j!==0)block(x,9.3,j*10,.13,.025,3,0x586779);
+   }
+   for(let j=-4;j<=4;j++){
+    const z=j*37+18.5;
+    if(Math.abs(z)>175)continue;
+    block(side*300,9.24,z,240,.08,7,0x0d1322);
+    for(let i=0;i<5;i++){
+     const x=side*(212.5+i*45);
+     if(Math.abs(z)<15)continue;
+     block(x+side*6,11.5,z+5,.22,4.6,.22,0x34455c);
+     block(x+side*6,13.8,z+4,1.1,.18,2.2,CY);
+    }
+   }
+   for(let i=0;i<24;i++)block(side*(185+i*10),9.31,0,3,.025,.15,0x586779);
+   block(side*160,8.0,0,60,3.2,10.6,0x0d1322);
    for(const z of [-5.2,5.2]) block(side*160,10.2,z,60,.25,.25,CY);
    for(let i=0;i<5;i++)for(let j=-4;j<=4;j++){
     if(j===0)continue;
     const x=side*(190+i*45),z=j*37,w=18+rnd()*13,d=18+rnd()*12,h=18+rnd()*65;
-    block(x,6+h/2,z,w,h,d,0x172238);obstacles.push([x,z,w/2+.6,d/2+.6]);
-    for(let y=10;y<6+h-3;y+=5){
+    block(x,9.2+h/2,z,w,h,d,0x172238);obstacles.push([x,z,w/2+.6,d/2+.6]);
+    for(let y=13;y<9.2+h-3;y+=5){
      for(const k of [-1,1]){
       block(x+k*(w/2+.03),y,z,.08,.6,d*.72,i%2?CY:MG);
       block(x,y,z+k*(d/2+.03),w*.72,.6,.08,i%2?CY:MG);
      }
     }
-    block(x,6+h+.6,z,w*.85,1.2,d*.85,0x28344a);
+    block(x,9.2+h+.6,z,w*.85,1.2,d*.85,0x28344a);
    }
    for(const z of [-8,8]) block(side*45,-4,z,5,8,5,0x18233c);
   }
@@ -45,7 +63,8 @@ replace(' const NR=1400',` const obstacles=[];
   scene.add(dome);
  }
  const controls=interactive?new OrbitControls(cam,rdr.domElement):null;
- let walk=false,last=0,yaw=0,pitch=0;
+ let walk=false,last=0,yaw=0,pitch=0,spawned=false;
+ const saved=new THREE.Vector3();
  const keys=new Set(),dir=new THREE.Vector3();
  if(interactive){
   const el=rdr.domElement;
@@ -53,7 +72,7 @@ replace(' const NR=1400',` const obstacles=[];
   addEventListener('keydown',e=>{keys.add(e.code);if(walk&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault()});
   addEventListener('keyup',e=>keys.delete(e.code));
   addEventListener('blur',()=>keys.clear());
-  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement===el){walk=true;controls.enabled=false;cam.position.set(0,10.8,0);yaw=-Math.PI/2;pitch=0;last=performance.now()}else{walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
+  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement===el){walk=true;controls.enabled=false;if(!spawned){saved.set(0,10.8,0);yaw=-Math.PI/2;pitch=0;spawned=true}cam.position.copy(saved);last=performance.now()}else{if(walk)saved.copy(cam.position);walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
   document.addEventListener('mousemove',e=>{if(document.pointerLockElement===el){yaw-=e.movementX*.002;pitch=Math.max(-1.45,Math.min(1.45,pitch-e.movementY*.002))}});
  }
  function move(){
@@ -62,10 +81,10 @@ replace(' const NR=1400',` const obstacles=[];
   const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),r=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
   const speed=(keys.has('ShiftLeft')?16:7)*dt/(Math.hypot(f,r)||1);
   const x=cam.position.x+speed*(r*Math.cos(yaw)-f*Math.sin(yaw)),z=cam.position.z-speed*(r*Math.sin(yaw)+f*Math.cos(yaw));
-  const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=170&&Math.abs(z)<=175)&&!obstacles.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
+  const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=190&&Math.abs(z)<=175)&&!obstacles.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
   if(valid(x,cam.position.z))cam.position.x=x;
   if(valid(cam.position.x,z))cam.position.z=z;
-  cam.position.y=10.8;
+  cam.position.y=Math.abs(cam.position.x)>=190?10.9:11.3;
  }
  if(controls){
   cam.position.set(-75,35,160);controls.target.set(0,26,0);
