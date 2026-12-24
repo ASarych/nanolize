@@ -1,5 +1,6 @@
 // Procedural harbor district on both banks. The two banks share one mirrored layout in |x|, so one light volume serves both.
 import * as THREE from 'three';
+import {SURFACE} from './surface.mjs';
 
 export const STREET=9.28, WALK=9.42, DETAIL=5;
 const VOL={min:[180,8.5,-100],size:[230,27,200],n:[154,18,134]}, FRONT=9, AVENUE=5.3;
@@ -19,14 +20,14 @@ uniform sampler3D uVol;
 vec3 neon(vec3 p){vec3 q=(vec3(abs(p.x),p.yz)-vec3(${VOL.min}))/vec3(${VOL.size});
  return any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))?vec3(0.):texture(uVol,q).rgb;}`;
 
-export function city({scene}){
- const U={uVol:{value:null},uTime:{value:0},uWet:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
+export function city({scene,skins}){
+ const U={...skins,uVol:{value:null},uTime:{value:0},uWet:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
  const rnd=lehmer(91), pick=a=>a[Math.floor(rnd()*a.length)], range=(a,b)=>a+rnd()*(b-a);
  const lights=[], obstacles=[], lamps=[], root=new THREE.Group();
  scene.add(root);
 
  // Every opaque material samples the baked neon volume for coloured diffuse and glossy light.
- const lit=(options,{vertex='',begin='',header='',color='',normal='',rough='',emissive='',end=''}={})=>{
+ const lit=(options,{vertex='',begin='',header='',color='',normal='',rough='',emissive='',end='',wear=null}={})=>{
   const material=new THREE.MeshStandardMaterial(options);
   material.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,U);
@@ -41,13 +42,17 @@ export function city({scene}){
      worldP=instanceMatrix*worldP;
     #endif
     vP=(modelMatrix*worldP).xyz;`]]);
-   inject('fragmentShader',[['common','varying vec3 vP;uniform float uTime,uWet;'+NOISE+NEON+header],['color_fragment',color],
-    ['roughnessmap_fragment',rough],['normal_fragment_maps',normal],['emissivemap_fragment',emissive],['lights_fragment_begin',`
+   inject('fragmentShader',[['common','varying vec3 vP;uniform float uTime,uWet;'+NOISE+NEON+SURFACE+`
+   // Bends the normal by a height field in metres, using screen-space derivatives.
+   vec3 relief(vec3 n,vec3 view,float h){vec3 dx=dFdx(view),dy=dFdy(view),a=cross(dy,n),b=cross(n,dx);float det=dot(dx,a);
+    return normalize(abs(det)*n-sign(det)*(dFdx(h)*a+dFdy(h)*b));}`+header],
+    ['color_fragment',(wear?`Skin sk=skin(vP,inverseTransformDirection(normalize(vNormal),viewMatrix),${wear[0]},${wear[1]});diffuseColor.rgb*=mix(vec3(dot(sk.tone,vec3(.33))),sk.tone,.45);`:'')+color],
+    ['roughnessmap_fragment',(wear?'roughnessFactor*=.55+.9*sk.rough;':'')+rough],['normal_fragment_maps',(wear?`normal=normalize(normal+(viewMatrix*vec4(sk.bend*${wear[2]},0.)).xyz);`:'')+normal],['emissivemap_fragment',emissive],['lights_fragment_begin',`
     vec3 worldN=inverseTransformDirection(normal,viewMatrix);
     irradiance+=neon(vP+worldN*1.3)*PI;
     radiance+=neon(vP+reflect(normalize(vP-cameraPosition),worldN)*2.6)*(1.-.6*material.roughness);`],['opaque_fragment',end,true]]);
   };
-  material.customProgramCacheKey=()=>vertex+begin+color+normal+rough+emissive+end;
+  material.customProgramCacheKey=()=>[wear,vertex,begin,color,normal,rough,emissive,end].join();
   return material;
  };
 
@@ -56,10 +61,10 @@ export function city({scene}){
  const blade3d=new THREE.PlaneGeometry(1,1,2,4);
  {const p=blade3d.attributes.position;for(let i=0;i<p.count;i++){const v=p.getY(i)+.5,u=p.getX(i);p.setXYZ(i,u*Math.sin(Math.PI*(.12+.88*v))*.9,v*(1-.18*v),v*v*.75+Math.abs(u)*.25)}blade3d.computeVertexNormals()}
  const KINDS={
-  stone:[BOX,lit({roughness:.8},{color:grime,rough:'roughnessFactor=mix(roughnessFactor,.38,uWet*g);'})],
-  metal:[BOX,lit({roughness:.42,metalness:.55},{color:grime})],
-  tube:[CYL,lit({roughness:.45,metalness:.45},{color:grime})],
-  ribbed:[BOX,lit({roughness:.55,metalness:.4},{color:grime+'diffuseColor.rgb*=.7+.3*smoothstep(-.5,.5,sin((vP.x+vP.z)*22.));'})],
+  stone:[BOX,lit({roughness:.8},{color:grime,rough:'roughnessFactor=mix(roughnessFactor,.38,uWet*g);',wear:['0.','.7','1.6']})],
+  metal:[BOX,lit({roughness:.6,metalness:.55},{color:grime,wear:['1.','.8','1.5']})],
+  tube:[CYL,lit({roughness:.6,metalness:.45},{color:grime,wear:['1.','1.1','1.5']})],
+  ribbed:[BOX,lit({roughness:.55,metalness:.4},{color:grime+'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.055,.025),smoothstep(.56,.72,fbm(vP.xy*vec2(1.4,.5)+vP.z*1.3))*.8);',wear:['2.','.42','1.1']})],
   leaf:[blade3d,lit({roughness:.5,side:THREE.DoubleSide})],
   glow:[BOX,new THREE.MeshBasicMaterial()],
   bulb:[CYL,new THREE.MeshBasicMaterial()],
@@ -325,7 +330,7 @@ export function city({scene}){
   begin:'vSize=aSize;vL=position*aSize.xyz;vFace=normal;',
   header:`varying vec4 vSize;varying vec3 vL,vFace;
    vec3 lampHue(float k){return k<.5?vec3(1.,.68,.38):k<.72?vec3(1.,.88,.7):k<.93?vec3(.62,.84,1.):vec3(1.,.3,.68);}`,
-  color:`vec3 fGlow=vec3(0.);float fRough=.8;
+  color:`vec3 fGlow=vec3(0.),fBend=vec3(0.);float fRough=.8,fBump=0.;
   if(vFace.y<.5){
    bool alongZ=abs(vFace.x)>.5,shop=vL.y<4.2;
    float len=alongZ?vSize.z:vSize.x,u=(alongZ?vL.z:vL.x)+len*.5,faceId=dot(vFace,vec3(1.,0.,2.))+3.,style=floor(vSize.w*4.);
@@ -337,14 +342,22 @@ export function city({scene}){
    float px=max(fwidth(u),fwidth(vL.y)),far=smoothstep(.12,.5,px);
    vec2 tile=vec2(u*3.2+.5*mod(floor(vL.y*6.),2.),vL.y*6.),tf=fract(tile);
    float joint=smoothstep(0.,.09,min(min(tf.x,1.-tf.x)*.6,min(tf.y,1.-tf.y))),streak=fbm(vec2(u*1.7,vL.y*.09)+vSize.w*40.);
-   diffuseColor.rgb*=mix(mix(.6,.9+.2*hash(floor(tile)),joint),.92,far)*(.6+1.1*streak);
-   fRough=mix(.82,.34,uWet*smoothstep(.45,.75,streak));
+   bool brick=fract(vSize.w*13.7)<.5;Skin sk=skin(vP,vFace,brick?0.:1.,.55);
+   vec2 panel=vec2(u,vL.y+.8)/vec2(1.7,1.133),pf=min(fract(panel),1.-fract(panel))*vec2(1.7,1.133);
+   float groove=smoothstep(.004,.018,min(pf.x,pf.y)),bolt=1.-smoothstep(.012,.022,length(pf-vec2(.16,.16)));
+   float cut=brick?joint:groove;
+   diffuseColor.rgb*=mix(mix(brick?.5:.45,brick?.75+.5*hash(floor(tile)):.92+.16*hash(floor(panel)),cut),.92,far)*(.55+1.1*streak);
+   diffuseColor.rgb*=mix(vec3(dot(sk.tone,vec3(.33))),sk.tone,.5)*(1.-.45*bolt*float(!brick)*(1.-far));
+   // Water marks hang below every sill line and rust seeps from the fixings.
+   float drip=smoothstep(.5,.78,noise(vec2(u*5.,floor(vL.y/3.4))))*smoothstep(3.4,.6,y)*.5;diffuseColor.rgb*=1.-drip;
+   fBump=(cut*(brick?.007:.009)-bolt*.004*float(!brick))*(1.-far);fBend=sk.bend*1.5;
+   fRough=mix(.62+.3*sk.rough,.3,uWet*smoothstep(.45,.75,streak));
    if(f.x>lo.x&&f.x<hi.x&&f.y>lo.y&&f.y<hi.y&&vL.y<vSize.y-1.){
     vec2 r=f+D.xy/D.z*(shop?.12:.2);
     if(r.x<lo.x||r.x>hi.x||r.y<lo.y||r.y>hi.y)diffuseColor.rgb*=.5;
     else{
      vec2 edge=min(r-lo,hi-r);float mid=abs(r.x-pw*.5);
-     if(min(edge.x,edge.y)<.055||(style>0.&&mid<.03)){diffuseColor.rgb=vec3(.05,.055,.065);fRough=.35;}
+     if(min(edge.x,edge.y)<.055||(style>0.&&mid<.03)){diffuseColor.rgb=vec3(.05,.055,.065);fRough=.35;fBump=.02*smoothstep(0.,.02,min(edge.x,edge.y));}
      else{
       vec2 id=vec2(col+faceId*31.,row)+floor(vSize.w*977.);
       float h=hash(id),h2=hash(id+71.),on=step(h,shop?.94:.36);
@@ -354,11 +367,18 @@ export function city({scene}){
       vec3 inside=t==t3.y?(D.y>0.?vec3(.3)+lampStrip*3.4:vec3(.2,.16,.13)*(.8+.2*step(.5,fract(floor(hit.x*2.)*.5+floor(hit.z*2.)*.5)))):vec3(.34);
       float trade=floor(fract(vSize.w*57.3)*3.);
       if(shop&&t!=t3.y){ // One trade per building: grocer, bookshop or wood-panelled diner.
-       vec2 w=t==t3.x?hit.zy:hit.xy,goods=w*(trade==1.?vec2(15.,3.):vec2(6.5,2.6)),gf=fract(goods);float gh=hash(floor(goods)+id),gl=fract(gh*13.7);
+       vec2 w=t==t3.x?hit.zy:hit.xy,goods=w*(trade==1.?vec2(26.,3.4):vec2(11.,3.4)),gf=fract(goods);float gh=hash(floor(goods)+id),gl=fract(gh*13.7);
        vec3 pack=gh<.3?vec3(.62,.6,.55):gh<.5?vec3(.5,.11,.08):gh<.68?vec3(.1,.24,.36):gh<.85?vec3(.55,.37,.1):vec3(.12,.3,.17);
        vec3 wood=vec3(.3,.17,.085)*(.75+.35*noise(vec2(w.x*9.,w.y*.8)))*(1.-.4*step(.94,fract(w.x*3.)));
        if(trade==2.){inside=wood;vec2 m=vec2(fract(w.x*3.2),w.y);if(m.x>.16&&m.x<.8&&m.y>1.55&&m.y<2.3)inside=vec3(.62,.55,.42)*(1.-.8*step(.45,noise(vec2(w.x*42.,w.y*26.)))*step(.28,m.x)*step(m.x,.68));}
-       else if(w.y<2.2)inside=gf.y<.1?vec3(.3,.27,.23):gf.x<.07||gf.y>.62+.3*gl?vec3(.035):pack*(.6+.5*gl)*(trade==1.?.75:1.)*(gf.y>.3&&gf.y<.42?1.5:1.);
+       else if(w.y<2.2){
+        float top=.55+.32*gl,neck=trade==0.&&gh>.55?mix(.46,.17,smoothstep(top-.28,top-.16,gf.y)):.46,body=step(abs(gf.x-.5),neck)*step(gf.y,top);
+        float round=.45+.75*sqrt(max(0.,1.-pow((gf.x-.5)*2.,2.))),label=step(.2,gf.y)*step(gf.y,.42);
+        pack=mix(vec3(dot(pack,vec3(.33))),pack,.62)*(trade==1.?.6+.3*gl:.85);
+        inside=gf.y<.09?vec3(.24,.21,.18)+vec3(.5,.46,.3)*step(.5,hash(floor(goods*vec2(.5,1.))))*step(.02,gf.y)*step(gf.y,.075)*step(fract(goods.x*.5),.3)
+         :mix(vec3(.022)*(1.-gf.y),mix(pack,vec3(.55,.53,.48),label*step(.35,gl))*round*(1.15-.75*gf.y),body);
+        inside=mix(inside,vec3(.13,.115,.1),smoothstep(.1,.3,px*3.4));
+       }
        else inside=trade==1.?wood:mix(vec3(.4),hue*.3,step(.3,fract(w.y*1.7)));
       }else if(!shop&&t==t3.z)inside=vec3(.36)*(.75+.25*step(.5,noise(hit.xy*vec2(2.2,1.6)+id)));
       inside*=mix(1.,.55,depth)*(.55+.45*smoothstep(0.,2.6,hit.y));
@@ -374,12 +394,12 @@ export function city({scene}){
       float blind=h2>.42&&!shop?mix(.3,2.4,fract(h2*7.)):0.;
       if(r.y>hi.y-blind)inside=vec3(.42,.38,.33)*(.75+.25*sin(r.y*75.)*(1.-far));
       fGlow=inside*hue*on*(shop?1.7:1.)+inside*.01;
-      diffuseColor.rgb=vec3(.012,.016,.022);fRough=.07+.1*noise(vP.xy*3.+vP.z);
+      diffuseColor.rgb=vec3(.012,.016,.022);fRough=.05;fBump=.0025*noise(vec2(u,vL.y)*1.3)+.0006*smoothstep(.62,.7,noise(vec2(u*38.,vL.y*30.)))*uWet*(1.-far);
      }
     }
    }
   }else{diffuseColor.rgb*=.55;fRough=.5;}`,
-  rough:'roughnessFactor=fRough;',emissive:'totalEmissiveRadiance+=fGlow;',
+  rough:'roughnessFactor=fRough;',normal:'normal=relief(normalize(normal+(viewMatrix*vec4(fBend,0.)).xyz),-vViewPosition,fBump);',emissive:'totalEmissiveRadiance+=fGlow;',
  }),shells.length);
  tint(shell,shells.map(s=>[new THREE.Matrix4().compose(new THREE.Vector3(s.x,WALK,s.z),new THREE.Quaternion(),new THREE.Vector3(s.w,s.h,s.d)),new THREE.Color(s.color)]));
  shell.frustumCulled=false;shell.castShadow=shell.receiveShadow=true;root.add(shell);

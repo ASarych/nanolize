@@ -1,14 +1,14 @@
 // Drives the assembled page in Chromium: node smoke.mjs [screenshot.png]. Needs scene.mjs (see extend.mjs) and playwright.
 // HARBOR_CHROME=1 uses the installed Chrome on the real GPU instead of SwiftShader.
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs'], gpu=!!process.env.HARBOR_CHROME;
+const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
 const server=createServer(async(request,response)=>{
  const name=new URL(request.url,'http://localhost').pathname.slice(1)||'index.html';
  if(!FILES.includes(name)){response.writeHead(name==='favicon.ico'?204:404).end();return}
- response.setHeader('content-type',name.endsWith('.html')?'text/html':'text/javascript');
+ response.setHeader('content-type',name.endsWith('.html')?'text/html':name.endsWith('.jpg')?'image/jpeg':'text/javascript');
  response.end(await readFile(new URL(name,import.meta.url)));
 }).listen(0);
 const browser=await chromium.launch(gpu?{channel:'chrome',args:['--enable-gpu']}:{args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});

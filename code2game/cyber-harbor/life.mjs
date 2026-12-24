@@ -1,5 +1,6 @@
 // Moving things: traffic, pedestrians with umbrellas, rain and steam.
 import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {STREET,DETAIL,NEON,groundY,roadY} from './city.mjs';
 
 export function life({scene,cam,world}){
@@ -14,21 +15,57 @@ export function life({scene,cam,world}){
  };
  const place=(mesh,i,x,y,z,sx=1,sy=1,sz=1,rx=0,rz=0)=>mesh.setMatrixAt(i,M.multiplyMatrices(base,joint.compose(pos.set(x,y,z),q.setFromEuler(euler.set(rx,0,rz)),size.set(sx,sy,sz))));
 
- // Cars: side profiles with real wheel arches, extruded and bevelled.
- const extrude=(shape,width,bevel)=>new THREE.ExtrudeGeometry(shape,{depth:width-bevel*2,bevelThickness:bevel,bevelSize:bevel*.7,bevelSegments:3,curveSegments:10}).translate(0,0,-width/2+bevel);
- const body=new THREE.Shape();
- body.moveTo(-2.1,.34);body.lineTo(-2.14,.78);body.quadraticCurveTo(-2.1,.98,-1.85,1.0);body.lineTo(1.02,.98);body.quadraticCurveTo(1.85,.9,2.08,.7);body.lineTo(2.12,.34);
- body.lineTo(1.75,.27);body.absarc(1.34,.33,.4,0,Math.PI,false);body.lineTo(-.92,.27);body.absarc(-1.32,.33,.4,0,Math.PI,false);body.lineTo(-2.1,.34);
- const outline=points=>new THREE.Shape(points.map(p=>new THREE.Vector2(...p)));
- const paint=lit({roughness:.24,metalness:.35}), glass=lit({color:0x0a0f16,roughness:.05,metalness:.2}), rubber=lit({color:0x0c0d10,roughness:.85}), rim=lit({color:0xa9b0b6,roughness:.3,metalness:.8});
- const lampMat=new THREE.MeshBasicMaterial(), HULL=[0xb9bec4,0x16181d,0x8a1420,0x174a5e,0xd89a1c,0x3b3f46,0x4b2b63,0xe8e4d8];
- const wheel=new THREE.CylinderGeometry(.33,.33,.22,20).rotateX(Math.PI/2), hub=new THREE.CylinderGeometry(.2,.2,.235,7).rotateX(Math.PI/2);
+ const local={vertex:'varying vec3 vL;',begin:'vL=position;',header:'varying vec3 vL;'};
+ // Surface through rings of points; every ring runs the same way, so normals come out smooth.
+ const loft=(rings,closed)=>{
+  const n=rings[0].length,index=[],g=new THREE.BufferGeometry();
+  for(let i=0;i<rings.length-1;i++)for(let k=0;k<(closed?n:n-1);k++){const a=i*n+k,b=i*n+(k+1)%n;index.push(a,b,a+n,b,b+n,a+n)}
+  g.setAttribute('position',new THREE.Float32BufferAttribute(rings.flat(2),3));g.setIndex(index);g.computeVertexNormals();return g;
+ };
+ const curve=points=>x=>{ // Monotone cubic through [x,y] pairs.
+  let i=0;while(i<points.length-2&&x>points[i+1][0])i++;
+  const slope=k=>k<1||k>points.length-2?0:((a,b)=>a*b<=0?0:2*a*b/(a+b))((points[k][1]-points[k-1][1])/(points[k][0]-points[k-1][0]),(points[k+1][1]-points[k][1])/(points[k+1][0]-points[k][0]));
+  const [[a,p],[b,q]]=[points[i],points[i+1]],w=b-a,t=Math.min(1,Math.max(0,(x-a)/w));
+  return p*(1+2*t)*(1-t)**2+slope(i)*w*t*(1-t)**2+q*t*t*(3-2*t)+slope(i+1)*w*t*t*(t-1);
+ };
+
+ // Cars: one lofted shell; glass, lamps, shut lines and arches are drawn in body space by the shader.
+ const roof=curve([[-2.2,.7],[-2.14,.9],[-1.75,.99],[-1.45,1.05],[-.85,1.4],[-.2,1.47],[.35,1.4],[1.08,1.0],[1.6,.92],[2.02,.79],[2.2,.6]]), plan=curve([[-2.2,.62],[-2.08,.78],[-1.6,.86],[0,.88],[1.5,.86],[2.0,.77],[2.2,.55]]), belt=curve([[-2.2,.62],[-1.9,.86],[-1,.93],[.9,.9],[1.7,.8],[2.2,.52]]);
+ const hull=loft(Array.from({length:61},(_,i)=>{
+  const x=-2.2*Math.cos(Math.PI*i/60),top=roof(x),shoulder=Math.min(belt(x),top-.03),w=plan(x),cabin=Math.max(0,top-shoulder-.1),half=[];
+  for(let k=0;k<=9;k++){const t=k/9,y=.24+(shoulder-.24)*t;half.push([x,y,w*(.93+.07*Math.sin(Math.PI*Math.min(1,t*1.25)*.8)-.05*Math.max(0,t-.75)*4*.6)])}
+  for(let k=1;k<=12;k++){const a=Math.PI/2*k/12,h=Math.sin(a)**.62,edge=Math.cos(a)**(cabin>.05?.42:.6);half.push([x,shoulder+(top-shoulder)*h,(w*.94-Math.min(.24,cabin*.55)*h)*edge])}
+  return [...half,...half.slice(0,-1).reverse().map(([a,b,c])=>[a,b,-c])];
+ }).reverse(),false);
+ const paint=lit({roughness:.2,metalness:.3,envMapIntensity:1.6},{...local,header:local.header+'float cLamp,cBump;',color:`
+  float ax=abs(vL.z),side=smoothstep(.45,.6,ax),gloss=1.;cBump=0.;cLamp=0.;vec3 paintC=diffuseColor.rgb;float w=fwidth(vL.x)+fwidth(vL.y)+.002;
+  #define IN(a,b,v) (smoothstep(a-w,a+w,v)*(1.-smoothstep(b-w,b+w,v)))
+  float k=(vL.y-.96)/.4,flank=IN(.965,1.33,vL.y)*smoothstep(.5,.56,ax)*IN(-1.32+.5*k,.98-.62*k,vL.x)*(1.-IN(-.42,-.33,vL.x));
+  float front=IN(1.02,1.375,vL.y)*smoothstep(.4,.45,vL.x)*(1.-smoothstep(.69-.12*k,.71-.12*k,ax)),back=IN(1.07,1.36,vL.y)*(1.-smoothstep(-.96,-.9,vL.x))*(1.-smoothstep(.66-.12*k,.68-.12*k,ax));
+  float pane=max(flank,max(front,back));
+  float seam=0.;
+  if(ax>.5&&vL.y<.95){for(int i=0;i<3;i++){float at=i==0?-1.1:i==1?-.38:.84;seam=max(seam,1.-smoothstep(.004,.004+w,abs(vL.x-at)));}seam*=smoothstep(.3,.31,vL.y);}
+  if(vL.y>.8&&vL.x>1.05)seam=max(seam,1.-smoothstep(.004,.004+w,abs(ax-.66)));
+  if(vL.x<-1.7&&vL.y>.5)seam=max(seam,(1.-smoothstep(.004,.004+w,abs(ax-.64)))*step(.62,vL.y));
+  float handle=IN(.79,.82,vL.y)*max(IN(-.62,-.46,vL.x),IN(.1,.26,vL.x))*step(.6,ax);
+  float arch=min(length(vL.xy-vec2(1.34,.33)),length(vL.xy-vec2(-1.32,.33))),well=(1.-smoothstep(.395,.395+w,arch))*step(.35,ax),lip=IN(.395,.43,arch)*step(.6,ax);
+  float sill=1.-smoothstep(.33,.35,vL.y),grille=IN(.36,.52,vL.y)*step(1.95,vL.x)*(1.-smoothstep(.5,.52,ax)),slat=step(.45,fract(vL.y*32.));
+  float plate=step(1.9,abs(vL.x))*(1.-smoothstep(.17,.175,ax))*(vL.x>0.?IN(.3,.39,vL.y):IN(.5,.6,vL.y));
+  float head=step(1.75,vL.x)*IN(.585,.705,vL.y)*IN(.4,.79,ax),tail=(1.-step(-1.95,vL.x))*IN(.7,.82,vL.y)*step(.34,ax);
+  float beads=smoothstep(.66,.74,noise(vL.xz*70.+vL.y*50.))*uWet*(1.-smoothstep(.004,.012,w));
+  diffuseColor.rgb=mix(paintC,vec3(.008,.01,.013),pane);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.01),max(max(seam*.9,sill*.85),max(well,grille*(.5+.5*slat))));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6),max(handle*.6,plate));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.02,.02,.025),max(head,tail)*.7);
+  gloss=max(well,sill);cBump=-.006*seam+.006*lip+.0012*beads+.004*handle;
+  cLamp=head*(.25+.75*max(IN(.44,.55,ax),IN(.6,.71,ax)))-tail*(.35+.65*step(.5,fract(vL.y*50.)));`,
+  rough:'roughnessFactor=mix(mix(roughnessFactor,.04,pane),.8,gloss);',normal:'normal=relief(normal,-vViewPosition,cBump);',
+  emissive:'totalEmissiveRadiance+=cLamp>0.?vec3(7.,6.2,5.)*cLamp:vec3(4.5,.1,.06)*-cLamp;'});
+ const rubber=lit({color:0x0c0d10,roughness:.85}), HULL=[0xb9bec4,0x16181d,0x8a1420,0x174a5e,0xd89a1c,0x3b3f46,0x4b2b63,0xe8e4d8];
+ const tyre=new THREE.LatheGeometry([[.2,-.1],[.31,-.11],[.335,-.08],[.335,.08],[.31,.11],[.2,.1]].map(p=>new THREE.Vector2(...p)),28).rotateX(Math.PI/2);
+ const alloy=lit({color:0xa9b0b6,roughness:.28,metalness:.85},{...local,color:'float r=length(vL.xy),spoke=abs(fract(atan(vL.y,vL.x)*.7958)-.5);diffuseColor.rgb*=r>.185?1.:r>.055&&spoke>.24+.4*(.19-r)?.03:1.;'});
  const car={
-  body:pool(extrude(body,1.72,.09),paint,CARS,HULL),
-  glass:pool(extrude(outline([[-1.7,.96],[-1.22,1.42],[.28,1.44],[1.05,.96]]),1.5,.07),glass,CARS),
-  roof:pool(extrude(outline([[-1.2,1.4],[-1.1,1.48],[.16,1.5],[.3,1.42]]),1.44,.05),paint,CARS,HULL),
-  trim:pool(BOX,rubber,CARS*9),wheels:pool(wheel,rubber,CARS*4),hubs:pool(hub,rim,CARS*4),
-  lamps:pool(BOX,lampMat,CARS*5,[[7,6.3,5],[7,6.3,5],[5,.12,.1],[5,.12,.1],[3,1.9,.7]].map(c=>new THREE.Color(...c)),false),
+  body:pool(hull,paint,CARS,HULL),mirror:pool(new THREE.SphereGeometry(1,12,8).scale(.09,.065,.1),paint,CARS*2,HULL.flatMap(c=>[c,c])),
+  wheels:pool(tyre,rubber,CARS*4),hubs:pool(new THREE.SphereGeometry(1,24,10).scale(.21,.21,.075),alloy,CARS*4),
+  lamps:pool(BOX,new THREE.MeshBasicMaterial(),CARS,[new THREE.Color(3,1.9,.7)],false),
  };
  const beamMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2,
   vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
@@ -36,17 +73,49 @@ export function life({scene,cam,world}){
    gl_FragColor=vec4(vec3(1.,.86,.66)*a*.24,1.);}`});
  const beams=pool(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(.5,0,0),beamMat,CARS,null,false);
 
- // People: jointed capsules, coats and umbrellas.
- const cloth=lit({roughness:.85}), skin=lit({roughness:.6}), canopy=lit({roughness:.25,side:THREE.DoubleSide}), dark=lit({color:0x15171c,roughness:.6});
- const COATS=[0x2b3344,0x6a5a48,0x1b1d22,0x7a2632,0x44543f,0x8d8a80,0x2f4c66], LEGS=[0x14161b,0x25304a,0x3a342e,0x1d1f24];
- const coat=new THREE.LatheGeometry([[.0,.62],[.075,.61],[.19,.53],[.215,.4],[.17,.12],[.19,-.12],[.235,-.32],[.2,-.33]].map(p=>new THREE.Vector2(...p)),14).scale(1,1,.68);
- const limb=(r0,r1,l)=>new THREE.CylinderGeometry(r0,r1,l,8).translate(0,-l/2,0);
- const dome=new THREE.SphereGeometry(.62,8,4,0,Math.PI*2,0,1.05).scale(1,.62,1).translate(0,-.38,0);
+ // People: lofted jackets, sculpted heads and rounded limbs.
+ const fabric='float fold=noise(vL.xy*vec2(9.,15.)+vL.z*8.)*.6+noise(vL.zy*vec2(22.,31.))*.4,weave=noise(vP.xy*420.+vP.z*300.)*(1.-smoothstep(.001,.004,fwidth(vP.y)));diffuseColor.rgb*=(.72+.5*fold)*(.85+.3*weave);';
+ const FOLD='normal=relief(normal,-vViewPosition,fold*.016+weave*.0006);';
+ const cloth=lit({roughness:.85},{...local,color:fabric,normal:FOLD});
+ const jacket=lit({roughness:.7},{...local,color:fabric+`float w=fwidth(vL.x)+fwidth(vL.y)+.001,line=vL.z>0.?1.-smoothstep(.003,.003+w,abs(vL.x)):0.,pocket=vL.z>0.?(1.-smoothstep(.003,.003+w,abs(vL.y-.02-.3*abs(abs(vL.x)-.1))))*step(.06,abs(vL.x))*step(abs(vL.x),.14):0.;
+  diffuseColor.rgb*=1.-.75*max(pocket,1.-smoothstep(.004,.004+w,abs(vL.y+.17)));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.45),line*.7*step(.35,fract(vL.y*60.)));
+  if(vL.y>.545)diffuseColor.rgb*=.6;fold+=-.3*pocket+.2*line;`,normal:FOLD});
+ const flesh=lit({roughness:.5},{...local,color:`float z=step(0.,vL.z),ex=abs(vL.x),w=fwidth(vL.x)+fwidth(vL.y)+.0004;vec3 skinC=diffuseColor.rgb;
+  vec2 e=vec2(ex-.031,vL.y-.012);float lid=1.-smoothstep(1.-w*60.,1.+w*60.,length(e/vec2(.0155,.0058))),iris=1.-smoothstep(.0055-w,.0055+w,length(e)),brow=(1.-smoothstep(.0035,.0035+w,abs(e.y-.022+.25*abs(e.x+.004))))*step(abs(e.x),.02);
+  float lips=1.-smoothstep(1.-w*40.,1.+w*40.,length(vec2(vL.x,vL.y+.058)/vec2(.021,.0068))),slit=(1.-smoothstep(.0008,.0008+w,abs(vL.y+.058)))*step(ex,.02);
+  diffuseColor.rgb*=.9+.2*noise(vL.xy*60.);diffuseColor.rgb=mix(diffuseColor.rgb,skinC*vec3(1.03,.8,.75),z*.35*exp(-dot(vec2(ex-.042,vL.y+.022),vec2(ex-.042,vL.y+.022))*2200.));
+  diffuseColor.rgb*=1.-z*.35*exp(-dot(e,e)*2600.);diffuseColor.rgb=mix(diffuseColor.rgb,skinC*vec3(.78,.42,.4),lips*z);diffuseColor.rgb*=1.-.7*slit*z;
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.34,.32),lid*z);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.018,.012),max(iris*lid,brow*.85)*z);`,
+  rough:'roughnessFactor=mix(roughnessFactor,.12,lid*z);'});
+ const locks=lit({roughness:.45},{...local,color:'float strand=noise(vec2(atan(vL.x,vL.z)*34.,vL.y*3.))*.7+noise(vec2(atan(vL.x,vL.z)*90.,vL.y*5.))*.3;diffuseColor.rgb*=.65+.7*strand;',normal:'normal=relief(normal,-vViewPosition,strand*.002);'});
+ const canopy=lit({roughness:.25,side:THREE.DoubleSide},{...local,color:'float rib=abs(fract(atan(vL.z,vL.x)*1.27324)-.5);diffuseColor.rgb*=.75+.5*smoothstep(.0,.12,.5-rib);'}), dark=lit({color:0x15171c,roughness:.6});
+ const COATS=[0x2b3344,0x6a5a48,0x1b1d22,0x7a2632,0x44543f,0x8d8a80,0x2f4c66], LEGS=[0x14161b,0x25304a,0x3a342e,0x1d1f24], twice=list=>list.flatMap(c=>[c,c]);
+ const ring=([y,w,d,z=0])=>Array.from({length:22},(_,k)=>{const a=-Math.PI*2*k/22,c=Math.cos(a),s=Math.sin(a);return [w*Math.sign(c)*Math.abs(c)**.8,y,z+d*Math.sign(s)*Math.abs(s)**.8]});
+ const torso=loft([[-.2,.165,.112],[-.19,.185,.128],[-.06,.182,.126],[.1,.168,.115],[.22,.178,.122,.004],[.34,.198,.132,.006],[.42,.205,.125],[.47,.19,.105,-.008],[.505,.135,.085,-.012],[.53,.085,.075,-.01],[.545,.078,.076],[.6,.074,.074,.004],[.602,.05,.05,.004]].map(ring),true);
+ const tails=loft([[.02,.176,.12],[-.2,.195,.135],[-.45,.215,.15],[-.52,.22,.155],[-.52,.19,.13]].map(ring),true);
+ const bump=(x,y,cx,cy,s)=>Math.exp(-((x-cx)**2+(y-cy)**2)/s);
+ const sculpt=(segments,shape)=>{const g=new THREE.SphereGeometry(1,...segments),p=g.attributes.position;for(let i=0;i<p.count;i++)p.setXYZ(i,...shape(p.getX(i),p.getY(i),p.getZ(i)));g.computeVertexNormals();return g};
+ const skull=(x,y,z)=>{
+  const low=Math.max(0,-y),jaw=1-.3*low**1.6,f=Math.max(0,z);
+  return [x*.078*jaw+Math.sign(x)*.013*bump(y,z,-.02,-.05,.035)*Math.min(1,Math.abs(x)*1.2),y*.116,z*(z>0?.092:.1)*(1-.12*low*Number(z<0))
+   +f*(.024*bump(x,y,0,-.18,.018)+.012*bump(x,y,0,0,.02)-.009*(bump(x,y,.4,.12,.03)+bump(x,y,-.4,.12,.03))+.008*bump(x,y,0,-.5,.05)+.01*bump(x,y,0,-.86,.06))];
+ };
+ const hairOf=(front,back)=>sculpt([26,20],(x,y,z)=>{
+  const line=back+(front-back)*THREE.MathUtils.smoothstep(z,-.25,.55),keep=THREE.MathUtils.smoothstep(y,line-.12,line+.04),[a,b,c]=skull(x,y,Math.min(z,.8)),k=.9+.24*keep;
+  return [a*k,y<0?b:b*(.97+.12*keep),(c-.004)*k];
+ });
+ const limb=(r0,r1,l)=>new THREE.LatheGeometry([...Array.from({length:5},(_,k)=>[r1*Math.sin(Math.PI/8*k),-l-r1*Math.cos(Math.PI/8*k)]),...Array.from({length:5},(_,k)=>[r0*Math.cos(Math.PI/8*k),r0*Math.sin(Math.PI/8*k)])].map(([a,b])=>new THREE.Vector2(Math.max(0,a),b)),12);
+ const dome=new THREE.SphereGeometry(.62,32,6,0,Math.PI*2,0,1.05).scale(1,.62,1).translate(0,-.38,0);
+ {const p=dome.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),r=Math.hypot(x,z),k=1-.1*(r/.55)**2*Math.sin(Math.atan2(z,x)*4)**2;p.setXYZ(i,x*k,p.getY(i)+.05*(1-k)*8*r,z*k)}dome.computeVertexNormals()}
+ const HAIR=[0x0d0c0e,0x1e1613,0x3c2618,0x55303f,0x2a2a2e], SKIN=[0xe0b89f,0xc79a7e,0xeecbb4,0x94694f];
  const man={
-  coat:pool(coat,cloth,PEOPLE,COATS),head:pool(new THREE.SphereGeometry(.115,14,10).scale(.88,1.12,1),skin,PEOPLE,[0xc99a7c,0xa87657,0xe0b797,0x7a5036]),
-  hair:pool(new THREE.SphereGeometry(.128,14,8,0,Math.PI*2,0,1.75).scale(.9,1.08,1).rotateX(-.35),cloth,PEOPLE,[0x0d0c0e,0x1e1613,0x3c2618,0x55303f,0x0d0c0e]),
-  thigh:pool(limb(.085,.068,.44),cloth,PEOPLE*2,LEGS.flatMap(c=>[c,c])),shin:pool(limb(.066,.048,.44),cloth,PEOPLE*2,LEGS.flatMap(c=>[c,c])),shoe:pool(BOX,dark,PEOPLE*2),
-  arm:pool(limb(.055,.042,.3),cloth,PEOPLE*2,COATS.flatMap(c=>[c,c])),fore:pool(limb(.043,.034,.28),cloth,PEOPLE*2,COATS.flatMap(c=>[c,c])),
+  coat:pool(torso,jacket,PEOPLE,COATS),tails:pool(tails,cloth,PEOPLE,COATS),head:pool(sculpt([30,24],skull),flesh,PEOPLE,SKIN),neck:pool(limb(.05,.054,.1),lit({roughness:.6}),PEOPLE,SKIN),
+  hair:pool(hairOf(.42,-.35),locks,PEOPLE,HAIR),bob:pool(hairOf(.36,-1.05).scale(1.05,1.12,1.04),locks,PEOPLE,HAIR),
+  thigh:pool(limb(.088,.064,.44),cloth,PEOPLE*2,twice(LEGS)),shin:pool(limb(.063,.05,.42),cloth,PEOPLE*2,twice(LEGS)),
+  shoe:pool(sculpt([14,10],(x,y,z)=>[x*.046*(1-.15*Math.max(0,-z)),Math.max(-.035,y*(z>0?.045:.06)),z*.135]),dark,PEOPLE*2),
+  arm:pool(limb(.06,.047,.28),cloth,PEOPLE*2,twice(COATS)),fore:pool(limb(.046,.038,.24),cloth,PEOPLE*2,twice(COATS)),
+  hand:pool(sculpt([12,10],(x,y,z)=>[x*.022,y*.055-.02,z*.036+.012*bump(y,z,.1,.9,.1)]),lit({roughness:.6}),PEOPLE*2,twice(SKIN)),
+  pack:pool(new RoundedBoxGeometry(.3,.42,.15,3,.05),cloth,PEOPLE,[0x20242c,0x5a4632,0x3a4a3a]),
   umbrella:pool(dome,canopy,PEOPLE,[0x1a1d24,0xb8c4c8,0x99243a,0x1f5566,0x15171b,0xc6a23a]),stick:pool(new THREE.CylinderGeometry(.009,.009,.95,5),dark,PEOPLE),
  };
  for(const mesh of [man.shoe,man.fore,man.stick,car.hubs])mesh.layers.set(DETAIL);
@@ -90,11 +159,9 @@ export function life({scene,cam,world}){
   for(let i=0;i<CARS;i++){
    const s=i%2?1:-1,x=((Math.floor(i/2)*44.4+(i*37%11)+travelled*(s>0?1:.92))%800-400)*s,slope=(roadY(x+s*1.3)-roadY(x-s*1.3))/2.6;
    face(x,roadY(x),s*2.6,s>0?0:Math.PI,Math.atan(slope));
-   for(const key of ['body','glass','roof'])place(car[key],i,0,0,0);
-   [[2.13,.42,0,.06,.2,1.5],[-2.15,.42,0,.06,.2,1.5],[-.42,1.2,0,.08,.46,1.52],[2.17,.5,0,.03,.12,.5],[-2.2,.58,0,.03,.13,.5],[.62,.66,0,.02,.56,1.735],[-.42,.66,0,.02,.56,1.735],[0,.32,0,1.9,.1,1.76],[.78,1.02,0,.16,.12,1.98]].forEach((p,k)=>place(car.trim,i*9+k,...p));
-   [[1.34,.76],[1.34,-.76],[-1.32,.76],[-1.32,-.76]].forEach(([a,b],k)=>{for(const key of ['wheels','hubs'])place(car[key],i*4+k,a,.33,b,1,1,1,0,-travelled/.33)});
-   [[2.13,.66,.58,.1,.1,.36],[2.13,.66,-.58,.1,.1,.36],[-2.19,.79,.56,.05,.09,.46],[-2.19,.79,-.56,.05,.09,.46]].forEach((p,k)=>place(car.lamps,i*5+k,...p));
-   if(i%4===0)place(car.lamps,i*5+4,-.45,1.57,0,.16,.14,.42);else car.lamps.setMatrixAt(i*5+4,hidden);
+   place(car.body,i,0,0,0);for(const k of [0,1])place(car.mirror,i*2+k,.72,.98,k?.95:-.95);
+   [[1.34,.76],[1.34,-.76],[-1.32,.76],[-1.32,-.76]].forEach(([a,b],k)=>{place(car.wheels,i*4+k,a,.33,b,1,1,1,0,-travelled/.33);place(car.hubs,i*4+k,a,.33,b*1.05,1,1,1,0,-travelled/.33)});
+   if(i%8===4)place(car.lamps,i,-.2,1.54,0,.16,.12,.4);else car.lamps.setMatrixAt(i,hidden);
    place(beams,i,2.2,.03,0,11,1,4.4);
   }
   for(let i=0;i<PEOPLE;i++){
@@ -106,13 +173,14 @@ export function life({scene,cam,world}){
    if(Math.hypot(x-cam.position.x,z-cam.position.z)>120){for(const key in man)for(let k=0;k<man[key].count/PEOPLE;k++)man[key].setMatrixAt(i*man[key].count/PEOPLE+k,hidden);continue}
    const phase=time*speed*4.4+i*1.7,tall=.93+.12*((i*3%7)/7),open=i%5!==0,bob=Math.abs(Math.cos(phase))*.025;
    face(x,y,z,d*s>0?Math.PI/2:-Math.PI/2);base.scale(size.set(tall,tall,tall));
-   place(man.coat,i,0,.93+bob,0);place(man.head,i,0,1.65+bob,.02);place(man.hair,i,0,1.675+bob,.005);
+   place(man.coat,i,0,.93+bob,0);place(man.head,i,0,1.645+bob,.022,1.1,1.08,1.1);place(man.neck,i,0,1.58+bob,.004);
+   for(const [key,on] of [['tails',i%3===0],['hair',i%5<3],['bob',i%5>2],['pack',i%4===1]])if(on)place(man[key],i,0,(key==='tails'?.93:key==='pack'?1.24:1.645)+bob,key==='pack'?-.19:key==='tails'?0:.022,...(key==='hair'||key==='bob'?[1.1,1.08,1.1]:[]));else man[key].setMatrixAt(i,hidden);
    for(let k=0;k<2;k++){
     const e=k?1:-1,swing=Math.sin(phase+k*Math.PI)*.5,knee=.12+Math.max(0,Math.cos(phase+k*Math.PI))*.75,hip=.9+bob,ky=hip-.44*Math.cos(swing),kz=.44*Math.sin(swing),lower=swing-knee;
     place(man.thigh,i*2+k,e*.085,hip,0,1,1,1,-swing);place(man.shin,i*2+k,e*.085,ky,kz,1,1,1,-lower);
-    place(man.shoe,i*2+k,e*.085,ky-.43*Math.cos(lower)-.015,kz+.43*Math.sin(lower)+.05,.095,.075,.25,-lower*.6);
-    const hold=open&&k===1,raise=hold?.55:-swing*.75,bend=hold?1.5:.3,ex=.3*Math.sin(raise),ey=1.45+bob-.3*Math.cos(raise);
-    place(man.arm,i*2+k,e*.215,1.45+bob,0,1,1,1,-raise);place(man.fore,i*2+k,e*.215,ey,ex,1,1,1,-raise-bend);
+    place(man.shoe,i*2+k,e*.085,ky-.43*Math.cos(lower)-.015,kz+.43*Math.sin(lower)+.045,1,1,1,-lower*.6);
+    const hold=open&&k===1,raise=hold?.55:-swing*.75,bend=hold?1.5:.3,ex=.28*Math.sin(raise),ey=1.385+bob-.28*Math.cos(raise),wrist=raise+bend;
+    place(man.arm,i*2+k,e*.205,1.385+bob,0,1,1,1,-raise);place(man.fore,i*2+k,e*.215,ey,ex,1,1,1,-wrist);place(man.hand,i*2+k,e*.215,ey-.28*Math.cos(wrist),ex+.28*Math.sin(wrist),1,1,1,-wrist);
    }
    if(open){place(man.umbrella,i,.13,2.16+bob,.1,1,1,1,.06,-.08);place(man.stick,i,.19,1.72+bob,.22,1,1,1,-.25,.1)}
    else{man.umbrella.setMatrixAt(i,hidden);man.stick.setMatrixAt(i,hidden)}
