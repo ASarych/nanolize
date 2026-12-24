@@ -112,12 +112,12 @@ replace(' const NR=1400',` const obstacles=[];
   });
   asphalt.wrapS=asphalt.wrapT=THREE.RepeatWrapping;
   asphalt.repeat.set(24,24);
-  const streetRT=new THREE.WebGLRenderTarget(Math.ceil(W/2),Math.ceil(H/2)),streetCam=cam.clone(),streetMatrix=new THREE.Matrix4();
+  const streetRT=new THREE.WebGLRenderTarget(Math.ceil(W/2),Math.ceil(H/2)),streetCam=cam.clone(),streetMatrix=new THREE.Matrix4(),streetActive={value:0};
   const wet=new THREE.MeshBasicMaterial({map:asphalt,color:0xffffff});
   wet.onBeforeCompile=shader=>{
-   shader.uniforms.streetMap={value:streetRT.texture};shader.uniforms.streetMatrix={value:streetMatrix};
+   shader.uniforms.streetActive=streetActive;shader.uniforms.streetMap={value:streetRT.texture};shader.uniforms.streetMatrix={value:streetMatrix};
    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet;').replace('#include <project_vertex>','#include <project_vertex>\\n vStreet=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;');
-   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet; uniform sampler2D streetMap; uniform mat4 streetMatrix;').replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); float exitMask=1.-smoothstep(28.,65.,abs(abs(vStreet.x)-193.)); float pools=pow(.5+.5*cos((abs(vStreet.x)-184.)*6.283185/9.),5.)*exp(-abs(lane-6.)*.3)*exitMask; diffuseColor.rgb+=pools*vec3(.22,.13,.065); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065); vec4 clip=streetMatrix*vec4(vStreet,1.); vec2 uv=clip.xy/clip.w*.5+.5; float fresnel=pow(1.-abs(normalize(cameraPosition-vStreet).y),3.); float mask=smoothstep(.55,.75,sin(vStreet.x*.21)*sin(vStreet.z*.37)*.5+.5); if(clip.w>0. && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(streetMap,uv+vec2(sin(vStreet.z*19.),cos(vStreet.x*17.))*.001).rgb,exitMask*mask*(.18+.65*fresnel));');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\\n varying vec3 vStreet; uniform float streetActive; uniform sampler2D streetMap; uniform mat4 streetMatrix;').replace('#include <color_fragment>','#include <color_fragment>\\n float lane=abs(vStreet.z); float streak=pow(.5+.5*sin(vStreet.x*.65+sin(vStreet.z*4.)),8.); float edge=exp(-abs(lane-4.8)*.65); float exitMask=1.-smoothstep(28.,65.,abs(abs(vStreet.x)-193.)); float pools=pow(.5+.5*cos((abs(vStreet.x)-184.)*6.283185/9.),5.)*exp(-abs(lane-6.)*.3)*exitMask; diffuseColor.rgb+=pools*vec3(.22,.13,.065); diffuseColor.rgb+=edge*streak*vec3(.045,.19,.24)+edge*(1.-streak)*vec3(.08,.012,.065); vec4 clip=streetMatrix*vec4(vStreet,1.); vec2 uv=clip.xy/clip.w*.5+.5; float fresnel=pow(1.-abs(normalize(cameraPosition-vStreet).y),3.); float mask=smoothstep(.55,.75,sin(vStreet.x*.21)*sin(vStreet.z*.37)*.5+.5); if(streetActive>.5 && clip.w>0. && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(streetMap,uv+vec2(sin(vStreet.z*19.),cos(vStreet.x*17.))*.001).rgb,exitMask*mask*(.18+.65*fresnel));');
   };
   const dummy=new THREE.Object3D();
   let roadMesh;
@@ -129,10 +129,12 @@ replace(' const NR=1400',` const obstacles=[];
    mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);if(color===0x0d1322)roadMesh=mesh;
   }
   reflectStreet=()=>{
-   if(Math.abs(cam.position.x)<125||Math.abs(cam.position.x)>270)return;
+   streetActive.value=0;
+   if(Math.abs(cam.position.x)<125||Math.abs(cam.position.x)>270||cam.position.y<=9.28)return;
    streetCam.position.copy(cam.position);streetCam.position.y=18.56-cam.position.y;
    const look=new THREE.Vector3();cam.getWorldDirection(look);look.y=-look.y;
    streetCam.up.set(0,1,0);streetCam.lookAt(streetCam.position.clone().add(look));streetCam.updateMatrixWorld();
+   streetActive.value=1;
    streetMatrix.multiplyMatrices(streetCam.projectionMatrix,streetCam.matrixWorldInverse);
    const old=rdr.getRenderTarget(),planes=rdr.clippingPlanes;
    roadMesh.visible=false;rdr.clippingPlanes=[new THREE.Plane(new THREE.Vector3(0,1,0),-9.28)];
@@ -143,6 +145,7 @@ replace(' const NR=1400',` const obstacles=[];
   const probe=new THREE.WebGLCubeRenderTarget(128,{type:THREE.HalfFloatType});
   const cube=new THREE.CubeCamera(.5,500,probe);
   cube.position.set(205,13,0);
+  for(const car of cars)car.visible=false;
   roadMesh.visible=false;cube.update(rdr,scene);roadMesh.visible=true;
   const pmrem=new THREE.PMREMGenerator(rdr),env=pmrem.fromCubemap(probe.texture);
   scene.environment=env.texture;pmrem.dispose();probe.dispose();
@@ -247,5 +250,5 @@ replace('cam.position.copy(p);cam.lookAt(l);mir.position.set(p.x,-p.y,p.z);mir.l
   mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)`);
 replace('fade.material.opacity=max(1-t/.5,(t-11.4)/.6,0)','fade.material.opacity=interactive?0:max(1-t/.5,(t-11.4)/.6,0);if(interactive)caps.forEach(c=>c.material.opacity=0)');
 code+=`\nif(new URLSearchParams(location.search).has('play')){\n const film=await window.initFilm(innerWidth,innerHeight,true),start=performance.now();\n function frame(now){film.draw((now-start)/1000%12);requestAnimationFrame(frame)}\n requestAnimationFrame(frame);\n}\n`;
-replace('rdr.setRenderTarget(rt);rdr.render(scene,mir);','if(interactive)reflectStreet();rdr.setRenderTarget(rt);rdr.render(scene,mir);');
+replace('rdr.setRenderTarget(rt);rdr.render(scene,mir);','rdr.setRenderTarget(rt);rdr.render(scene,mir);if(interactive)reflectStreet();');
 process.stdout.write(code);
