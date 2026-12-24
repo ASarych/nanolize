@@ -50,7 +50,7 @@ replace(' const NR=1400',` const obstacles=[];
     if(j===0)continue;
     const x=side*(190+i*45),z=j*37,w=18+rnd()*13,d=18+rnd()*12,h=18+rnd()*65;
     block(x,9.32,z,w+3,.24,d+3,0x28344a);
-    block(x,9.2+h/2,z,w,h,d,0x172238);obstacles.push([x,z,w/2+.6,d/2+.6]);
+    block(x,9.2+h/2,z,w,h,d,[0x172238,0x202b40,0x25303a,0x192938][(i+Math.abs(j))%4]);obstacles.push([x,z,w/2+.6,d/2+.6]);
     for(const k of [-1,1]){
      block(x+k*(w/2+.06),11,z,.12,2.8,Math.min(d-2,8),0x34455c);
      block(x+k*(w/2+.12),12.6,z,.24,.25,8,i%2?CY:MG);
@@ -67,6 +67,12 @@ replace(' const NR=1400',` const obstacles=[];
      }
     }
     block(x,9.2+h+.6,z,w*.85,1.2,d*.85,0x28344a);
+    if((i+j)%3===0){
+     block(x,9.2+h+3,z,w*.48,4,d*.55,0x263449);
+     block(x,9.2+h+7,z,.25,8,.25,0x34455c);
+     block(x,9.2+h+11,z,.45,.45,.45,MG);
+    }
+    for(let y=17;y<9.2+h;y+=10)block(x,y,z,w+.35,.22,d+.35,0x34455c);
     block(x,10.8,z,w+.5,3.2,d+.5,0x263449);
     for(const k of [-1,1]){
      for(const q of [-1,1]){
@@ -107,12 +113,15 @@ replace(' const NR=1400',` const obstacles=[];
    [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG],
    ...[-1,1].flatMap(a=>[-1,1].map(b=>[a*1.18,.24,b*.82,.64,.48,.22,0x080b12]))
   ],N=32;
+  const wheelGeo=new THREE.CylinderGeometry(.5,.5,1,12).rotateX(Math.PI/2);
   const fleets=parts.map(p=>{
    const wheel=p[6]===0x080b12;
-   const m=new THREE.InstancedMesh(wheel?new THREE.CylinderGeometry(.5,.5,1,12).rotateX(Math.PI/2):BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
+   const m=new THREE.InstancedMesh(wheel?wheelGeo:BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
+   if(p===parts[0])for(let i=0;i<N;i++)m.setColorAt(i,new THREE.Color([0x94a8bc,0x527d99,0x99627e,0x83948a][i%4]));
    m.frustumCulled=false;scene.add(m);return m;
   });
   const people=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x71829a}),48);
+  for(let i=0;i<48;i++)people.setColorAt(i,new THREE.Color([0xffffff,0x8fa6ca,0xd4a7a0,0x91b4a8][i%4]));
   const limbs=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x263449}),192);
   const heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.19,8,6),new THREE.MeshBasicMaterial({color:0xbba18e}),48);
   for(const m of [people,heads,limbs]){m.frustumCulled=false;scene.add(m)}
@@ -142,6 +151,7 @@ replace(' const NR=1400',` const obstacles=[];
   // Close the sky above the original cylindrical backdrop.
   const dome=new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.MeshBasicMaterial({color:BG,side:THREE.BackSide,fog:false}));
   scene.add(dome);
+  scene.fog.density=.0026;
  }
  const controls=interactive?new OrbitControls(cam,rdr.domElement):null;
  let walk=false,last=0,yaw=0,pitch=0,spawned=false,phase=0;
