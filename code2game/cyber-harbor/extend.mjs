@@ -132,10 +132,20 @@ replace(' const NR=1400',` const obstacles=[];
    if(Math.abs(cam.position.x)<125||Math.abs(cam.position.x)>270)return;
    streetCam.position.copy(cam.position);streetCam.position.y=18.56-cam.position.y;
    const look=new THREE.Vector3();cam.getWorldDirection(look);look.y=-look.y;
-   streetCam.up.set(0,-1,0);streetCam.lookAt(streetCam.position.clone().add(look));streetCam.updateMatrixWorld();
+   streetCam.up.set(0,1,0);streetCam.lookAt(streetCam.position.clone().add(look));streetCam.updateMatrixWorld();
    streetMatrix.multiplyMatrices(streetCam.projectionMatrix,streetCam.matrixWorldInverse);
-   roadMesh.visible=false;rdr.setRenderTarget(streetRT);rdr.render(scene,streetCam);rdr.setRenderTarget(null);roadMesh.visible=true;
+   const old=rdr.getRenderTarget(),planes=rdr.clippingPlanes;
+   roadMesh.visible=false;rdr.clippingPlanes=[new THREE.Plane(new THREE.Vector3(0,1,0),-9.28)];
+   try{rdr.setRenderTarget(streetRT);rdr.render(scene,streetCam)}
+   finally{rdr.setRenderTarget(old);rdr.clippingPlanes=planes;roadMesh.visible=true}
   };
+  // Capture static radiance once, before moving actors are added.
+  const probe=new THREE.WebGLCubeRenderTarget(128,{type:THREE.HalfFloatType});
+  const cube=new THREE.CubeCamera(.5,500,probe);
+  cube.position.set(205,13,0);
+  roadMesh.visible=false;cube.update(rdr,scene);roadMesh.visible=true;
+  const pmrem=new THREE.PMREMGenerator(rdr),env=pmrem.fromCubemap(probe.texture);
+  scene.environment=env.texture;pmrem.dispose();probe.dispose();
   for(const car of cars)car.visible=false;
   const actors=new THREE.Object3D(),parts=[
    [0,.45,0,3.8,.7,1.65,0x34455c],[.2,1,0,1.9,.65,1.45,0x172238],
@@ -145,7 +155,7 @@ replace(' const NR=1400',` const obstacles=[];
   const wheelGeo=new THREE.CylinderGeometry(.5,.5,1,12).rotateX(Math.PI/2);
   const fleets=parts.map(p=>{
    const wheel=p[6]===0x080b12;
-   const m=new THREE.InstancedMesh(wheel?wheelGeo:BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
+   const m=new THREE.InstancedMesh(wheel?wheelGeo:BOX,[CY,MG].includes(p[6])?new THREE.MeshBasicMaterial({color:p[6]}):new THREE.MeshStandardMaterial({color:p[6],metalness:p===parts[0]?.65:.1,roughness:p===parts[0]?.28:.65}),N);
    if(p===parts[0])for(let i=0;i<N;i++)m.setColorAt(i,new THREE.Color([0x94a8bc,0x527d99,0x99627e,0x83948a][i%4]));
    m.frustumCulled=false;scene.add(m);return m;
   });
