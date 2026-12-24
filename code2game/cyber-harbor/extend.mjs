@@ -13,7 +13,8 @@ function replace(a,b){
 }
 replace("import * as THREE from 'three'", "import * as THREE from 'three'\nimport {OrbitControls} from 'three/addons/controls/OrbitControls.js'");
 replace('window.initFilm=async(W,H)=>{','window.initFilm=async(W,H,interactive=false)=>{\n s=7');
-replace(' const NR=1400',` if(interactive){
+replace(' const NR=1400',` const obstacles=[];
+ if(interactive){
   // Full-volume shoreline buildings and bridge approaches on both ends.
   let seed=91;
   const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -28,7 +29,7 @@ replace(' const NR=1400',` if(interactive){
    for(let i=0;i<5;i++)for(let j=-4;j<=4;j++){
     if(j===0)continue;
     const x=side*(190+i*45),z=j*37,w=18+rnd()*13,d=18+rnd()*12,h=18+rnd()*65;
-    block(x,6+h/2,z,w,h,d,0x172238);
+    block(x,6+h/2,z,w,h,d,0x172238);obstacles.push([x,z,w/2+.6,d/2+.6]);
     for(let y=10;y<6+h-3;y+=5){
      for(const k of [-1,1]){
       block(x+k*(w/2+.03),y,z,.08,.6,d*.72,i%2?CY:MG);
@@ -48,11 +49,11 @@ replace(' const NR=1400',` if(interactive){
  const keys=new Set(),dir=new THREE.Vector3();
  if(interactive){
   const el=rdr.domElement;
-  el.addEventListener('dblclick',()=>{walk=true;controls.enabled=false;cam.position.set(0,10.8,0);yaw=-Math.PI/2;pitch=0;el.requestPointerLock()});
+  el.addEventListener('dblclick',()=>{el.requestPointerLock()});
   addEventListener('keydown',e=>{keys.add(e.code);if(walk&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault()});
   addEventListener('keyup',e=>keys.delete(e.code));
   addEventListener('blur',()=>keys.clear());
-  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement!==el){walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
+  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement===el){walk=true;controls.enabled=false;cam.position.set(0,10.8,0);yaw=-Math.PI/2;pitch=0;last=performance.now()}else{walk=false;keys.clear();controls.enabled=true;cam.getWorldDirection(dir);controls.target.copy(cam.position).addScaledVector(dir,20);controls.update()}});
   document.addEventListener('mousemove',e=>{if(document.pointerLockElement===el){yaw-=e.movementX*.002;pitch=Math.max(-1.45,Math.min(1.45,pitch-e.movementY*.002))}});
  }
  function move(){
@@ -61,7 +62,7 @@ replace(' const NR=1400',` if(interactive){
   const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),r=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
   const speed=(keys.has('ShiftLeft')?16:7)*dt/(Math.hypot(f,r)||1);
   const x=cam.position.x+speed*(r*Math.cos(yaw)-f*Math.sin(yaw)),z=cam.position.z-speed*(r*Math.sin(yaw)+f*Math.cos(yaw));
-  const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=170&&Math.abs(z)<=175);
+  const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=170&&Math.abs(z)<=175)&&!obstacles.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
   if(valid(x,cam.position.z))cam.position.x=x;
   if(valid(cam.position.x,z))cam.position.z=z;
   cam.position.y=10.8;
