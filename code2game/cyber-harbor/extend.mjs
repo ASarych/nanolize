@@ -59,8 +59,11 @@ replace(' const NR=1400',` const obstacles=[];
     }
     for(let y=13;y<9.2+h-3;y+=5){
      for(const k of [-1,1]){
-      block(x+k*(w/2+.03),y,z,.08,.6,d*.72,i%2?CY:MG);
-      block(x,y,z+k*(d/2+.03),w*.72,.6,.08,i%2?CY:MG);
+      for(let q=-1;q<=1;q++){
+       const c=rnd()<.23?0x34455c:(i+j+q)%3===0?0xffc783:i%2?CY:MG;
+       block(x+k*(w/2+.03),y,z+q*d*.23,.08,1.5,d*.16,c);
+       block(x+q*w*.23,y,z+k*(d/2+.03),w*.16,1.5,.08,c);
+      }
      }
     }
     block(x,9.2+h+.6,z,w*.85,1.2,d*.85,0x28344a);
@@ -85,24 +88,31 @@ replace(' const NR=1400',` const obstacles=[];
    m.frustumCulled=false;scene.add(m);return m;
   });
   const people=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x71829a}),48);
+  const limbs=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x263449}),192);
   const heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.19,8,6),new THREE.MeshBasicMaterial({color:0xbba18e}),48);
-  for(const m of [people,heads]){m.frustumCulled=false;scene.add(m)}
-  const put=(m,i,x,y,z,w,h,d,a=0)=>{
-   actors.position.set(x,y,z);actors.scale.set(w,h,d);actors.rotation.y=a;actors.updateMatrix();m.setMatrixAt(i,actors.matrix);
+  for(const m of [people,heads,limbs]){m.frustumCulled=false;scene.add(m)}
+  const put=(m,i,x,y,z,w,h,d,a=0,tilt=0)=>{
+   actors.position.set(x,y,z);actors.scale.set(w,h,d);actors.rotation.set(tilt,a,0);actors.updateMatrix();m.setMatrixAt(i,actors.matrix);
   };
   let elapsed=0,prev=performance.now();
   updateTraffic=()=>{
    const now=performance.now();elapsed+=Math.min(.1,(now-prev)/1000);prev=now;
    for(let i=0;i<N;i++){
-    const sign=i%2?1:-1,x=((i*53+elapsed*(8+i%3))%800-400)*sign,z=sign*2.5;
+    const sign=i%2?1:-1,x=((Math.floor(i/2)*50+elapsed*9)%800-400)*sign,z=sign*2.5;
     parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,(Math.abs(x)<190?10:9.2)+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
    }
    for(let i=0;i<48;i++){
     const side=i%2?1:-1,lane=Math.floor(i/2)%5,x=side*(212.5+lane*45+5.2),z=(i*29+elapsed*(1+i%3*.2))%320-160;
-    put(people,i,x,10.05,z,.42,1.3,.32);
-    put(heads,i,x,10.9,z,1,1,1);
+    const stride=Math.sin(elapsed*7+i)*.48;
+    put(people,i,x,10.38,z,.38,.62,.25);
+    put(heads,i,x,10.86,z,1,1,1);
+    for(let k=0;k<2;k++){
+     const sign=k?1:-1,a=sign*stride;
+     put(limbs,i*4+k,x+sign*.11,9.68,z+Math.sin(a)*.24,.15,.85,.16,0,a);
+     put(limbs,i*4+2+k,x+sign*.27,10.3,z-Math.sin(a)*.16,.12,.58,.13,0,-a);
+    }
    }
-   for(const m of [...fleets,people,heads])m.instanceMatrix.needsUpdate=true;
+   for(const m of [...fleets,people,heads,limbs])m.instanceMatrix.needsUpdate=true;
   };
   // Close the sky above the original cylindrical backdrop.
   const dome=new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.MeshBasicMaterial({color:BG,side:THREE.BackSide,fog:false}));
@@ -125,7 +135,7 @@ replace(' const NR=1400',` const obstacles=[];
   const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;
   cam.rotation.set(pitch,yaw,0,'YXZ');
   const f=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown')),r=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
-  const speed=(keys.has('ShiftLeft')?16:7)*dt/(Math.hypot(f,r)||1);
+  const speed=(keys.has('ShiftLeft')||keys.has('ShiftRight')?10:4.5)*dt/(Math.hypot(f,r)||1);
   const x=cam.position.x+speed*(r*Math.cos(yaw)-f*Math.sin(yaw)),z=cam.position.z-speed*(r*Math.sin(yaw)+f*Math.cos(yaw));
   const valid=(x,z)=>Math.abs(x)<=420&&(Math.abs(z)<=4.5||Math.abs(x)>=190&&Math.abs(z)<=175)&&!obstacles.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
   if(valid(x,cam.position.z))cam.position.x=x;
