@@ -18,9 +18,10 @@ replace(' const NR=1400',` const obstacles=[];
   // Full-volume shoreline buildings and bridge approaches on both ends.
   let seed=91;
   const rnd=()=> (seed=seed*16807%2147483647)/2147483647;
+  const batches=new Map();
   const block=(x,y,z,w,h,d,c)=>{
-   const m=new THREE.Mesh(BOX,new THREE.MeshBasicMaterial({color:c}));
-   m.position.set(x,y,z);m.scale.set(w,h,d);scene.add(m);return m;
+   if(!batches.has(c))batches.set(c,[]);
+   batches.get(c).push([x,y,z,w,h,d]);
   };
   for(const side of [-1,1]){
    block(side*280,4.6,0,300,9.2,360,0x111827);
@@ -47,7 +48,14 @@ replace(' const NR=1400',` const obstacles=[];
    for(let i=0;i<5;i++)for(let j=-4;j<=4;j++){
     if(j===0)continue;
     const x=side*(190+i*45),z=j*37,w=18+rnd()*13,d=18+rnd()*12,h=18+rnd()*65;
+    block(x,9.32,z,w+3,.24,d+3,0x28344a);
     block(x,9.2+h/2,z,w,h,d,0x172238);obstacles.push([x,z,w/2+.6,d/2+.6]);
+    for(const k of [-1,1]){
+     block(x+k*(w/2+.06),11,z,.12,2.8,Math.min(d-2,8),0x34455c);
+     block(x+k*(w/2+.12),12.6,z,.24,.25,8,i%2?CY:MG);
+     block(x,11,z+k*(d/2+.06),Math.min(w-2,8),2.8,.12,0x34455c);
+     block(x,12.6,z+k*(d/2+.12),8,.25,.24,i%2?CY:MG);
+    }
     for(let y=13;y<9.2+h-3;y+=5){
      for(const k of [-1,1]){
       block(x+k*(w/2+.03),y,z,.08,.6,d*.72,i%2?CY:MG);
@@ -57,6 +65,14 @@ replace(' const NR=1400',` const obstacles=[];
     block(x,9.2+h+.6,z,w*.85,1.2,d*.85,0x28344a);
    }
    for(const z of [-8,8]) block(side*45,-4,z,5,8,5,0x18233c);
+  }
+  const dummy=new THREE.Object3D();
+  for(const [color,items] of batches){
+   const mesh=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color}),items.length);
+   items.forEach(([x,y,z,w,h,d],i)=>{
+    dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+   });
+   mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);
   }
   // Close the sky above the original cylindrical backdrop.
   const dome=new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.MeshBasicMaterial({color:BG,side:THREE.BackSide,fog:false}));
