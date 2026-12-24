@@ -147,6 +147,13 @@ replace(' const NR=1400',` const obstacles=[];
   const pmrem=new THREE.PMREMGenerator(rdr),env=pmrem.fromCubemap(probe.texture);
   scene.environment=env.texture;pmrem.dispose();probe.dispose();
   for(const car of cars)car.visible=false;
+  const shadowTex=canvas(64,64,g=>{
+   const gradient=g.createRadialGradient(32,32,0,32,32,32);
+   gradient.addColorStop(0,'rgba(0,0,0,.65)');gradient.addColorStop(1,'rgba(0,0,0,0)');
+   g.fillStyle=gradient;g.fillRect(0,0,64,64);
+  });
+  const shadows=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}),80);
+  shadows.frustumCulled=false;scene.add(shadows);
   const actors=new THREE.Object3D(),parts=[
    [0,.45,0,3.8,.7,1.65,0x34455c],[.2,1,0,1.9,.65,1.45,0x172238],
    [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG],
@@ -172,10 +179,12 @@ replace(' const NR=1400',` const obstacles=[];
    const now=performance.now();elapsed+=Math.min(.1,(now-prev)/1000);prev=now;
    for(let i=0;i<N;i++){
     const sign=i%2?1:-1,x=((Math.floor(i/2)*50+elapsed*9)%800-400)*sign,z=sign*2.5;
+    put(shadows,i,x,Math.abs(x)<190?10.025:9.32,z,4.8,1,2.5);
     parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,(Math.abs(x)<190?10:9.2)+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
    }
    for(let i=0;i<48;i++){
     const side=i%2?1:-1,lane=Math.floor(i/2)%5,x=side*(212.5+lane*45+5.2),z=(i*29+elapsed*(1+i%3*.2))%320-160;
+    put(shadows,N+i,x,9.33,z,.85,1,.85);
     const stride=Math.sin(elapsed*7+i)*.48;
     put(people,i,x,10.38,z,.38,.62,.25);
     put(heads,i,x,10.86,z,1,1,1);
@@ -185,11 +194,20 @@ replace(' const NR=1400',` const obstacles=[];
      put(limbs,i*4+2+k,x+sign*.27,10.3,z-Math.sin(a)*.16,.12,.58,.13,0,-a);
     }
    }
-   for(const m of [...fleets,people,heads,limbs])m.instanceMatrix.needsUpdate=true;
+   for(const m of [...fleets,people,heads,limbs,shadows])m.instanceMatrix.needsUpdate=true;
   };
   // Close the sky above the original cylindrical backdrop.
   const dome=new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.MeshBasicMaterial({color:BG,side:THREE.BackSide,fog:false}));
   scene.add(dome);
+  const haloTex=canvas(64,64,g=>{
+   const a=g.createRadialGradient(32,32,0,32,32,32);
+   a.addColorStop(0,'rgba(255,255,255,.85)');a.addColorStop(.18,'rgba(255,255,255,.24)');a.addColorStop(1,'rgba(255,255,255,0)');
+   g.fillStyle=a;g.fillRect(0,0,64,64);
+  });
+  const halos=new THREE.SpriteMaterial({map:haloTex,color:0xffcf99,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false});
+  for(const side of [-1,1])for(const z of [-7.2,7.2])for(let x=184;x<=222;x+=9){
+   const glow=new THREE.Sprite(halos);glow.position.set(side*x,13.45,z*.83);glow.scale.set(3.5,3.5,1);scene.add(glow);
+  }
   scene.fog.density=.0026;
  }
  const controls=interactive?new OrbitControls(cam,rdr.domElement):null;
