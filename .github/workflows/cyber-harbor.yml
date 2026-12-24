@@ -1,0 +1,50 @@
+name: Cyber Harbor smoke
+on:
+  push:
+    branches: [code2game]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nanolize/code2video-nano
+          ref: 701287507fbae9b01802431abd4f904e9cea17bf
+          path: upstream
+      - run: |
+          mkdir -p smoke
+          node code2game/cyber-harbor/extend.mjs upstream/cyber-harbor-bridge/variant-b/with-skill/scene.js > smoke/scene.mjs
+          node --check smoke/scene.mjs
+          cd smoke
+          npm install --no-save three@0.180.0 playwright@1.55.0
+          npx playwright install --with-deps chromium
+          cat > index.html <<'EOF'
+          <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+          <script type="module">import './scene.mjs';window.film=await window.initFilm(960,540,true);window.film.draw(0);window.ready=true;</script>
+          EOF
+          python3 -m http.server 8765 > /tmp/harbor-server.log 2>&1 &
+          cat > test.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+          try {
+            const page=await browser.newPage({viewport:{width:960,height:540}});
+            const errors=[];
+            page.on('pageerror',e=>errors.push(String(e)));
+            page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+            await page.goto('http://localhost:8765');
+            await page.waitForFunction(()=>window.ready,{},{timeout:90000});
+            await page.evaluate(()=>{window.film.draw(1);window.film.draw(2);if(window.film.gl.getError())throw Error('WebGL error')});
+            await page.screenshot({path:'harbor.png'});
+            if(errors.length)throw Error(errors.join('\n'));
+          } finally {await browser.close()}
+          EOF
+          node test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-screenshot
+          path: smoke/harbor.png
