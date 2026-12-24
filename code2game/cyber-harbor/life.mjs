@@ -1,7 +1,8 @@
 // Moving things: traffic, pedestrians with umbrellas, rain and steam.
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {STREET,DETAIL,NEON,groundY,roadY} from './city.mjs';
+import {STREET,DETAIL,NEON} from './kit.mjs';
+import {groundY,roadY} from './city.mjs';
 
 export function life({scene,cam,world}){
  const {lit,U}=world, CARS=36, PEOPLE=84, RAIN=9000;

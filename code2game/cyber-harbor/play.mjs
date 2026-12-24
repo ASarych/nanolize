@@ -4,7 +4,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {city,groundY} from './city.mjs';
 import {life} from './life.mjs';
 import {surfaces} from './surface.mjs';
-import {view} from './view.mjs';
+import {surroundings,view} from './view.mjs';
 
 const clamp=THREE.MathUtils.clamp, START={x:196,z:7.4,yaw:-Math.PI/2+.12,pitch:.02};
 
@@ -57,14 +57,7 @@ export async function play({scene,cam,rdr,W,H}){
  }
  rdr.shadowMap.enabled=true;rdr.shadowMap.type=THREE.PCFSoftShadowMap;
  const world=city({scene,skins:await surfaces()}), actors=life({scene,cam,world}), optics=view({scene,cam,rdr,world});
- { // Static radiance of the avenue, captured once, lights every glossy surface.
-  const probe=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}), cube=new THREE.CubeCamera(.5,600,probe), pmrem=new THREE.PMREMGenerator(rdr);
-  // A black environment first: the capture then shares its programs with the game, and the driver links them all in parallel.
-  scene.environment=pmrem.fromCubemap(probe.texture).texture;
-  rdr.setRenderTarget(probe);const linked=rdr.compileAsync(scene,cam);rdr.setRenderTarget(null);await linked;
-  cube.position.set(235,15,0);cube.update(rdr,scene);
-  scene.environment=pmrem.fromCubemap(probe.texture).texture;pmrem.dispose();probe.dispose();
- }
+ await surroundings({scene,cam,rdr},[235,15,0]);
  const el=rdr.domElement, orbit=new OrbitControls(cam,el), keys=new Set(), stick={x:0,y:0}, at=new THREE.Vector3(), dir=new THREE.Vector3();
  const state={walk:false,free:false,wet:1,time:0,moved:0,audio:null,muted:false};
  let yaw,pitch,eye,phase,last=performance.now();

@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile,readdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs','props.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
+const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs','props.mjs','kit.mjs','objects.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
 const server=createServer(async(request,response)=>{
  const name=new URL(request.url,'http://localhost').pathname.slice(1)||'index.html';
  if(!FILES.includes(name)){response.writeHead(name==='favicon.ico'?204:404).end();return}

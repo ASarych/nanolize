@@ -1,6 +1,16 @@
 // Presentation: planar street mirror, MSAA HDR frame with temporal antialiasing, half-resolution AO + neon haze, bloom pyramid and grade.
 import * as THREE from 'three';
-import {NEON,STREET,DETAIL} from './city.mjs';
+import {NEON,STREET,DETAIL} from './kit.mjs';
+
+// Static radiance around a point lights every glossy surface.
+export async function surroundings({scene,cam,rdr},position){
+ const probe=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}), cube=new THREE.CubeCamera(.5,600,probe), pmrem=new THREE.PMREMGenerator(rdr);
+ // A black environment first: the capture then shares its programs with the game, and the driver links them all in parallel.
+ scene.environment=pmrem.fromCubemap(probe.texture).texture;
+ rdr.setRenderTarget(probe);const linked=rdr.compileAsync(scene,cam);rdr.setRenderTarget(null);await linked;
+ cube.position.set(...position);cube.update(rdr,scene);
+ scene.environment=pmrem.fromCubemap(probe.texture).texture;pmrem.dispose();probe.dispose();
+}
 
 export function view({scene,cam,rdr,world}){
  const {U}=world, HALF={type:THREE.HalfFloatType,depthBuffer:false}, rt=options=>new THREE.WebGLRenderTarget(1,1,options);
