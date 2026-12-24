@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cyber Harbor</title>
+<style>
+ *{box-sizing:border-box}
+ html,body{margin:0;height:100%;overflow:hidden;background:#07090f;color:#eef3fa;font:500 15px/1.3 "Yu Gothic UI","Segoe UI",system-ui,sans-serif}
+ canvas{position:fixed;inset:0;width:100%!important;height:100%!important;display:block;outline:none}
+ #title{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#07090f;transition:opacity .9s;letter-spacing:.04em}
+ #title b{font-size:clamp(34px,6vw,64px);font-weight:800}#title b i{font-style:normal;color:#ff3d78}
+ #title p{margin:0;color:#9fb0c6;letter-spacing:.2em;text-align:center}
+ .ready #title{opacity:0;pointer-events:none}
+ #keys{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));translate:-50%;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;width:max-content;max-width:calc(100% - 32px);
+  padding:12px 20px;border:1px solid #ffffff2b;border-radius:9px;background:#0a0d14cc;transition:opacity .4s}
+ #keys button{all:unset;cursor:pointer;display:flex;gap:8px;align-items:center}#keys button:focus-visible{outline:2px solid #45d8ff;outline-offset:3px}
+ kbd{font:600 13px/1 inherit;padding:4px 7px;border:1px solid #ffffff80;border-radius:4px}
+ .hide #keys,.playing:not(.help) #keys{opacity:0;pointer-events:none}
+ #stats{position:fixed;top:16px;right:16px;padding:12px 14px;border:1px solid #ffffff2b;border-radius:9px;background:#0a0d14cc;font-variant-numeric:tabular-nums;white-space:pre}
+ #stats[hidden]{display:none}select{font:inherit;color:inherit;background:#161c28;border:1px solid #ffffff40;border-radius:5px;padding:3px}
+ @media(pointer:coarse){.desk{display:none!important}#keys{top:16px;bottom:auto}}
+</style>
+<div id="title"><b>サイバー<i>港</i> Cyber Harbor</b><p id="status">BUILDING THE DISTRICT…</p></div>
+<div id="stats" hidden><span id="numbers"></span><label>Render scale <select id="scale"><option value="0">Auto</option><option>0.5</option><option>0.75</option><option>1</option><option>1.5</option><option>2</option></select></label></div>
+<div id="keys">
+ <span class="desk">Click to walk</span><span class="desk"><kbd>WASD</kbd> Move</span><span class="desk"><kbd>Shift</kbd> Run</span><span class="desk"><kbd>C</kbd> Crouch</span>
+ <button data-key="KeyT"><kbd>T</kbd> <span id="weather">Stop the rain</span></button><button data-key="KeyR"><kbd>R</kbd> Restart</button><button data-key="KeyM"><kbd>M</kbd> <span id="mute">Mute</span></button>
+ <button data-key="KeyP"><kbd>P</kbd> Stats &amp; quality</button><button data-key="KeyH" class="desk"><kbd>H</kbd> Controls</button>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module">
+const $=id=>document.getElementById(id), body=document.body, coarse=matchMedia('(pointer:coarse)').matches;
+addEventListener('unhandledrejection',e=>{$('status').textContent='Could not start: '+(e.reason?.message??e.reason)});
+await new Promise(done=>requestAnimationFrame(()=>setTimeout(done)));
+await import('./scene.mjs');
+const film=window.film=await window.initFilm(innerWidth,innerHeight,true), game=window.harbor;
+$('scale').value=localStorage.harborScale??'0';
+let auto=coarse?.8:Math.min(devicePixelRatio,1.5), applied='';
+const fit=()=>{
+ const ratio=Number($('scale').value)||auto, key=[innerWidth,innerHeight,ratio].join();
+ if(key!==applied){applied=key;game.resize(innerWidth,innerHeight,ratio)}
+};
+const act={
+ KeyP(){$('stats').hidden=!$('stats').hidden},
+ KeyH(){body.classList.toggle(body.classList.contains('playing')?'help':'hide')},
+};
+addEventListener('keydown',e=>{if(!e.repeat&&!e.ctrlKey&&!e.metaKey)act[e.code]?.();label()});
+for(const button of document.querySelectorAll('[data-key]'))button.onclick=()=>{const code=button.dataset.key;(act[code]??game.act[code])();label();button.blur()};
+const label=()=>queueMicrotask(()=>{$('weather').textContent=game.state.wet?'Stop the rain':'Bring the rain';$('mute').textContent=game.state.muted?'Unmute':'Mute'});
+$('scale').onchange=()=>{localStorage.harborScale=$('scale').value;fit()};
+addEventListener('resize',fit);fit();
+const start=performance.now();
+let mark=start,frames=0,slow=0;
+function frame(now){
+ film.draw(Math.max(0,now-start)/1000%12);frames++;
+ body.classList.toggle('playing',game.state.walk&&!coarse);
+ if(now-mark>1000){
+  const fps=frames*1000/(now-mark),{width,height}=game.canvas;
+  slow=!document.hidden&&fps<48?slow+1:0;
+  if(slow>3&&$('scale').value==='0'&&auto>.6){auto=Math.max(.6,auto-.15);slow=0;fit()}
+  $('numbers').textContent=`${fps.toFixed(0)} fps · ${width}×${height}\n`;
+  mark=now;frames=0;
+ }
+ requestAnimationFrame(frame);
+}
+film.draw(0);body.classList.add('ready');window.ready=true;requestAnimationFrame(frame);
+</script>
+</html>
