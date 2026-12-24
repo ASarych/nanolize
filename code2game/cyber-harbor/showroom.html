@@ -26,21 +26,20 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {surfaces} from './surface.mjs';
-import {kit,WALK,DETAIL} from './kit.mjs';
+import {kit,WALK} from './kit.mjs';
 import {wetGround} from './city.mjs';
 import {surroundings,view} from './view.mjs';
 import * as objects from './objects.mjs';
 
 const $=id=>document.getElementById(id), main=document.querySelector('main');
 addEventListener('unhandledrejection',e=>{$('status').hidden=false;$('status').textContent='Не запустилось: '+(e.reason?.message??e.reason)});
-const rdr=new THREE.WebGLRenderer({antialias:false}), scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(42,1,.1,600);
-main.append(rdr.domElement);scene.background=new THREE.Color(0x18222f);
+const rdr=new THREE.WebGLRenderer({antialias:false}), scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(42,1,.1,2000);
+main.append(rdr.domElement);
 rdr.shadowMap.enabled=true;rdr.shadowMap.type=THREE.PCFSoftShadowMap;
 const world=kit({scene,skins:await surfaces()}), X=290;
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(160,160).rotateX(-Math.PI/2),wetGround(world.lit));
 ground.position.set(X,WALK,0);ground.receiveShadow=true;scene.add(ground);world.ground.push(ground);
 for(const x of [-17,17])world.add(new objects.StreetLamp({x:X+x,z:3,turn:-Math.sign(x)*Math.PI/2}));
-const moon=new THREE.DirectionalLight(0xdfe8ff,2.4);moon.position.set(X+26,44,46);moon.castShadow=true;moon.shadow.mapSize.set(2048,2048);Object.assign(moon.shadow.camera,{left:-28,right:28,top:48,bottom:-12,far:140});moon.shadow.camera.layers.enable(DETAIL);moon.shadow.normalBias=.05;scene.add(new THREE.HemisphereLight(0x9db4dd,0x4a4038,1.1));moon.target.position.set(X,0,0);scene.add(moon,moon.target);
 
 // Every row edits one property or adds one part; nothing here knows how a house is drawn.
 const HOUSE={
@@ -56,7 +55,7 @@ const right=h=>h.width/2-1.1, PARTS={
 };
 const row=(id,text,control)=>`<label${control==='tick'?' class="tick"':''}>${control==='tick'?`<input type="checkbox" id="${id}"> ${text}`:`<span>${text}</span>`+(control==='color'?`<input type="color" id="${id}">`:Array.isArray(control)?`<input type="range" id="${id}" min="${control[0]}" max="${control[1]}" step="${control[2]}">`:`<select id="${id}">${Object.entries(control).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>`)}</label>`;
 const rows=list=>Object.entries(list).map(([id,[text,control]])=>row(id,text,control)).join('');
-$('form').innerHTML='<h2>Дом</h2>'+rows(HOUSE)+'<h2>Внутри витрин</h2>'+rows(SHOP)+'<h2>Добавить на дом</h2>'+Object.entries(PARTS).map(([id,[text]])=>row(id,text,'tick')).join('')+'<label><span>Текст вывески</span><input type="text" id="text" maxlength="14" value="港湾ラーメン"></label>';
+$('form').innerHTML=row('day','Закатный свет','tick')+'<h2>Дом</h2>'+rows(HOUSE)+'<h2>Внутри витрин</h2>'+rows(SHOP)+'<h2>Добавить на дом</h2>'+Object.entries(PARTS).map(([id,[text]])=>row(id,text,'tick')).join('')+'<label><span>Текст вывески</span><input type="text" id="text" maxlength="14" value="港湾ラーメン"></label>';
 $('form').onsubmit=e=>e.preventDefault();
 
 const read=id=>{const e=$(id);return e.type==='checkbox'?e.checked:e.type==='range'?Number(e.value):e.type==='color'?parseInt(e.value.slice(1),16):e.value};
@@ -79,12 +78,13 @@ function reset(){
  for(const k in HOUSE)write(k,plain[k]);for(const k in SHOP)write(k,plain.front.shop[k]);for(const k in PARTS)write(k,false);
  build();
 }
-let queued=false;
+let queued=false;$('day').checked=true;
 $('form').oninput=()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;build()})}};
 $('reset').onclick=reset;reset();
 
 cam.position.set(X+15,WALK+8,33);cam.updateMatrixWorld();world.update(0,cam.position);
-await surroundings({scene,cam,rdr},[X,WALK+5,14]);
+const setTime=await surroundings({scene,cam,rdr,world},[X,WALK+5,14]);
+$('day').onchange=()=>setTime(Number($('day').checked));setTime(1);
 const orbit=new OrbitControls(cam,rdr.domElement);orbit.target.set(X,WALK+7,0);Object.assign(orbit,{enableDamping:true,maxPolarAngle:Math.PI/2-.02,minDistance:4,maxDistance:75});
 const optics=view({scene,cam,rdr,world});
 const fit=()=>{const w=main.clientWidth,h=main.clientHeight,k=Math.min(devicePixelRatio,1.5);rdr.setSize(Math.round(w*k),Math.round(h*k),false);optics.resize(Math.round(w*k),Math.round(h*k));cam.aspect=w/h;cam.updateProjectionMatrix()};

@@ -1,7 +1,7 @@
 // The harbor district: places objects from objects.mjs on a street grid. Both banks mirror one layout in x.
 import * as THREE from 'three';
 import {kit,lehmer,STREET,WALK} from './kit.mjs';
-import {House,Shop,Thing,Sign,BladeSign,Billboard,Awning,Canopy,Door,Shutter,Aircon,Balcony,Drainpipe,Duct,Meter,Lanterns,Vending,Stack,Planter,MenuBoard,Bicycle,Bollard,GuardRail,
+import {House,Shop,Thing,Sign,BladeSign,Billboard,Awning,Canopy,Door,Shutter,Aircon,Balcony,Drainpipe,Duct,Meter,Label,Lanterns,Vending,Stack,Planter,MenuBoard,Bicycle,Bollard,GuardRail,
  StreetLamp,PowerPole,Tree,TrafficLight,Container,WaterTank,Chiller,Antenna,RoofRoom,WINDOW_STYLES} from './objects.mjs';
 
 const FRONT=9, AVENUE=5.3;
@@ -13,7 +13,7 @@ export const groundY=(x,z)=>Math.abs(x)<190?roadY(x):onWalk(Math.abs(x),Math.abs
 // Wet ground: lane paint, pavers, puddles, rain ripples and blurred planar reflections.
 const near=(v,list)=>list.map(c=>`abs(${v}-${c.toFixed(1)})`).reduce((a,b)=>`min(${a},${b})`);
 export const wetGround=lit=>lit({color:0xffffff,envMapIntensity:.25},{
-  crisp:true,header:'uniform sampler2D uRef;uniform mat4 uRefM;uniform float uRefOn;float gPool;vec3 gN;',
+  crisp:true,header:'uniform float uFall;uniform sampler2D uRef;uniform mat4 uRefM;uniform float uRefOn;float gPool;vec3 gN;',
   color:`{
    vec2 p=vP.xz;float ax=abs(p.x),az=abs(p.y),px=max(fwidth(p.x),fwidth(p.y)),fine=1.-smoothstep(.02,.14,px);
    bool deck=ax<190.,walk=vP.y>${((STREET+WALK)/2).toFixed(3)}&&!deck;
@@ -47,7 +47,7 @@ export const wetGround=lit=>lit({color:0xffffff,envMapIntensity:.25},{
     float life=fract(uTime*(.9+.2*float(k))+hash(cellId+3.)),l=length(d),ring=sin((l-life*.42)*52.)*smoothstep(.07,.0,abs(l-life*.42))*(1.-life);
     ripple+=d/max(l,.001)*ring;
    }
-   n.xz=mix(rough,ripple*.2*uWet*fine,gPool);
+   n.xz=mix(rough,ripple*.2*uWet*uFall*fine,gPool);
    gN=normalize(n);
    diffuseColor.rgb=c*mix(1.,.62,uWet)*mix(1.,.45,gPool);
   }`,
@@ -98,6 +98,8 @@ export function city({scene,skins}){
    if(chance(.6))side.add(new Awning({color:pick([0x7d2230,0x1d4b57,0x6b5423,0x2c3f63])}));
    if(main||chance(.6))side.add(new Door({x:side.bayX(Math.floor(rnd()*n)),width:Math.min(2.1,width/n-.7)}));
    if(!main)side.add(new Meter({x:width/2-.3}));
+   for(let k=0;k<=n;k++)if(chance(main?.55:.7)){const kind=pick(['flyer','gig','lost','hours','smoke','flyer']);side.add(new Label({kind,x:.17-side.length/2+(side.length-.34)*k/n,y:range(1.45,1.75),z:.262,width:.22,height:kind==='smoke'?.22:.3}))}
+   if(!main&&chance(.4))side.add(new Label({kind:'tag',x:range(-.3,.3)*width,y:1.35,z:.03,width:2.1,height:1.4}));
    if(!main&&chance(.6))side.add(new Duct({x:width*.31}));
    for(let f=1;f<=Math.min(7,floors);f++){
     if(h.windows==='slider'&&width>8){
@@ -125,11 +127,11 @@ export function city({scene,skins}){
   edges.push(b-1.5);
   const near=row?r0+1.2:FRONT, far=r1-1.2;
   for(let i=0;i<n;i++)house(edges[i]+.12,edges[i+1]-.12,Math.min(zs*near,zs*far),Math.max(zs*near,zs*far),
-   Math.round((i===0||i===n-1?range(6,13):range(3,9))+(row===1?3:0)),{front:-zs,gable:i===0?-1:i===n-1?1:0});
+   Math.round(row?range(5,12):i===0||i===n-1?range(4,8):range(2,5)),{front:-zs,gable:i===0?-1:i===n-1?1:0});
  });
  // Skyline closing the walkable grid.
  for(let x=190;x<430;x+=21)for(const zs of [-1,1])house(x,x+19,Math.min(zs*102,zs*122),Math.max(zs*102,zs*122),Math.round(range(9,24)),{distant:true});
- for(let z=-96;z<96;z+=24)house(402,424,z,z+22,Math.round(range(12,30)),{distant:true});
+ for(let z=-107;z<107;z+=24)house(402,424,z,z+22,Math.round(range(12,30)),{distant:true});
 
  const crossing=(x,gap)=>CROSS.some(c=>Math.abs(c-x)<gap), facing=zs=>zs>0?Math.PI:0;
  for(let x=193,k=0;x<396;x+=15,k++){

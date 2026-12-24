@@ -2,14 +2,16 @@
 import * as THREE from 'three';
 import {NEON,STREET,DETAIL} from './kit.mjs';
 
-// Static radiance around a point lights every glossy surface.
-export async function surroundings({scene,cam,rdr},position){
- const probe=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}), cube=new THREE.CubeCamera(.5,600,probe), pmrem=new THREE.PMREMGenerator(rdr);
+// Static radiance around a point lights every glossy surface; one picture for the night and one for the dusk.
+export async function surroundings({scene,cam,rdr,world},position){
+ const probe=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType}), cube=new THREE.CubeCamera(.5,1000,probe), pmrem=new THREE.PMREMGenerator(rdr), pictures=[];
  // A black environment first: the capture then shares its programs with the game, and the driver links them all in parallel.
- scene.environment=pmrem.fromCubemap(probe.texture).texture;
+ const black=scene.environment=pmrem.fromCubemap(probe.texture).texture;
  rdr.setRenderTarget(probe);const linked=rdr.compileAsync(scene,cam);rdr.setRenderTarget(null);await linked;
- cube.position.set(...position);cube.update(rdr,scene);
- scene.environment=pmrem.fromCubemap(probe.texture).texture;pmrem.dispose();probe.dispose();
+ cube.position.set(...position);
+ for(const k of [0,1]){world.daylight(k);world.update(0,cube.position);scene.environment=black;cube.update(rdr,scene);pictures.push(pmrem.fromCubemap(probe.texture).texture)}
+ pmrem.dispose();probe.dispose();world.daylight(0);scene.environment=pictures[0];
+ return k=>{world.daylight(k);scene.environment=pictures[k<.5?0:1]};
 }
 
 export function view({scene,cam,rdr,world}){
@@ -55,7 +57,10 @@ export function view({scene,cam,rdr,world}){
   }`);
  const halton=(i,b)=>{let f=1,r=0;for(;i;i=Math.floor(i/b)){f/=b;r+=f*(i%b)}return r-.5};
  let turn=0;
- const airPass=pass({...shared,inverse,camera,uVol:U.uVol,uTime:U.uTime,uWet:U.uWet},`precision highp sampler3D;${DEPTH}${NEON}
+ const airPass=pass({...shared,inverse,camera,uVol:U.uVol,uNeon:U.uNeon,uShade:tex(null),uShadeM:tex(new THREE.Matrix4()),uSun:world.key().tone.uSun,uSunColor:world.key().tone.uSunColor,uAir:tex(0),uTime:U.uTime,uWet:U.uWet},`precision highp sampler3D;
+#include <packing>
+${DEPTH}${NEON}
+  uniform sampler2D uShade;uniform mat4 uShadeM;uniform vec3 uSun,uSunColor;uniform float uAir;
   uniform mat4 inverse,camera;uniform vec2 texel;uniform float uTime,uWet;
   vec3 at(vec2 u){vec4 p=inverse*vec4(u*2.-1.,1.,1.);p.xyz/=p.w;return p.xyz/-p.z*linear(u);}
   void main(){
@@ -68,8 +73,10 @@ export function view({scene,cam,rdr,world}){
     occ+=max(0.,dot(n,d)*inversesqrt(q+1e-5)-.09)*max(0.,1.-q*1.4);
    }
    vec3 world=(camera*vec4(p,1.)).xyz,eye=camera[3].xyz,ray=world-eye;float len=min(length(ray),75.);ray=normalize(ray);
-   vec3 haze=vec3(0.);
-   for(int i=0;i<20;i++){float s=(float(i)+dither)/20.;s*=s;vec3 q=eye+ray*s*len;haze+=neon(q)*(2.*sqrt(s))*(.7+.3*sin(q.x*.21+uTime*.2)*sin(q.z*.27-uTime*.13))*exp(-(q.y-${STREET})*.07);}
+   vec3 haze=vec3(0.);float shaft=0.;
+   for(int i=0;i<20;i++){float s=(float(i)+dither)/20.;s*=s;vec3 q=eye+ray*s*len;haze+=neon(q)*(2.*sqrt(s))*(.7+.3*sin(q.x*.21+uTime*.2)*sin(q.z*.27-uTime*.13))*exp(-(q.y-${STREET})*.07);
+    vec4 m=uShadeM*vec4(q,1.);m.xyz/=m.w;shaft+=2.*sqrt(s)*(any(lessThan(m.xy,vec2(0.)))||any(greaterThan(m.xy,vec2(1.)))?1.:step(m.z-.001,unpackRGBAToDepth(texture2D(uShade,m.xy))));}
+   float cosine=dot(ray,uSun);haze+=uSunColor*shaft*uAir/max(.0042,.0085*uWet)*(.10+.5*pow(max(cosine,0.),6.));
    gl_FragColor=vec4(haze/20.*len*mix(.0042,.0085,uWet),clamp(1.-occ*.21,.16,1.));
   }`);
  const softPass=pass({...shared,image:tex(air.texture)},`${DEPTH}uniform sampler2D image;uniform vec2 texel;
@@ -82,14 +89,14 @@ export function view({scene,cam,rdr,world}){
  const up=pass({image:tex(null),step:tex(new THREE.Vector2())},`uniform sampler2D image;uniform vec2 step;
   void main(){vec3 c=texture2D(image,v).rgb*4.;for(int i=0;i<4;i++){vec2 d=vec2(i<2?-1.:1.,i%2==0?-1.:1.);c+=texture2D(image,v+d*step).rgb*2.+texture2D(image,v+vec2(d.x,0.)*step*(i%2==0?1.:0.)+vec2(0.,d.y)*step*(i%2==0?0.:1.)).rgb;}gl_FragColor=vec4(c/16.,1.);}`);
  up.blending=THREE.AdditiveBlending;up.transparent=true;
- const grade=pass({...shared,image:tex(hdr.texture),airMap:tex(soft.texture),bloom:tex(levels[0].texture),uTime:U.uTime,uWet:U.uWet},`
-  uniform sampler2D image,airMap,bloom;uniform vec2 texel;uniform float uTime,uWet;
+ const grade=pass({...shared,image:tex(hdr.texture),airMap:tex(soft.texture),bloom:tex(levels[0].texture),uTime:U.uTime,uExposure:tex(1)},`
+  uniform sampler2D image,airMap,bloom;uniform vec2 texel;uniform float uTime,uExposure;
   void main(){
    vec2 q=v-.5;float r2=dot(q,q);vec2 shift=q*r2*.0035;
    vec3 c=vec3(texture2D(image,v+shift).r,texture2D(image,v).g,texture2D(image,v-shift).b);
    vec4 a=texture2D(airMap,v);float l=dot(c,vec3(.2126,.7152,.0722));
    c=c*mix(a.a,1.,smoothstep(.5,2.,l))+a.rgb+texture2D(bloom,v).rgb*.055;
-   c*=1.12*(1.-r2*.62);
+   c*=1.12*uExposure*(1.-r2*.62);
    c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
    l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.08);c+=(1.-smoothstep(0.,.35,l))*vec3(-.002,.003,.009);
    c=pow(max(c,0.),vec3(1./2.2));
@@ -133,6 +140,7 @@ export function view({scene,cam,rdr,world}){
   camera.value.copy(cam.matrixWorld);range.value.set(cam.near,cam.far);
   blend.uniforms.history.value=history.texture;blend.uniforms.fresh.value=stood.distanceTo(cam.position)>3?1:0;
   draw(blend,settled);before.copy(now);stood.copy(cam.position);grade.uniforms.image.value=settled.texture;
+  const {sun}=world.key(),{air:amount,exposure}=world.now(),shade=airPass.uniforms;shade.uShade.value=sun.shadow.map?.texture??null;shade.uShadeM.value.copy(sun.shadow.matrix);shade.uAir.value=amount*.05;grade.uniforms.uExposure.value=exposure;
   draw(airPass,air);draw(softPass,soft);
   let source=settled;
   levels.forEach((target,i)=>{down.uniforms.image.value=source.texture;down.uniforms.step.value.set(1/source.width,1/source.height);down.uniforms.cut.value=i?0:.95;draw(down,target);source=target});

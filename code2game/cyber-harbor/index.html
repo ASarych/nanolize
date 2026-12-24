@@ -24,7 +24,7 @@
 <div id="stats" hidden><span id="numbers"></span><label>Render scale <select id="scale"><option value="0">Auto</option><option>0.5</option><option>0.75</option><option>1</option><option>1.5</option><option>2</option></select></label></div>
 <div id="keys">
  <span class="desk">Click to walk</span><span class="desk"><kbd>WASD</kbd> Move</span><span class="desk"><kbd>Shift</kbd> Run</span><span class="desk"><kbd>C</kbd> Crouch</span>
- <button data-key="KeyT"><kbd>T</kbd> <span id="weather">Stop the rain</span></button><button data-key="KeyR"><kbd>R</kbd> Restart</button><button data-key="KeyM"><kbd>M</kbd> <span id="mute">Mute</span></button>
+ <button data-key="KeyT"><kbd>T</kbd> <span id="weather">Stop the rain</span></button><button data-key="KeyN"><kbd>N</kbd> <span id="hour">Sunset</span></button><button data-key="KeyR"><kbd>R</kbd> Restart</button><button data-key="KeyM"><kbd>M</kbd> <span id="mute">Mute</span></button>
  <button data-key="KeyL" class="desk"><kbd>L</kbd> <span id="mouse">Free cursor</span></button><button data-key="KeyP"><kbd>P</kbd> Stats &amp; quality</button><button data-key="KeyH" class="desk"><kbd>H</kbd> Controls</button>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
@@ -46,7 +46,7 @@ const act={
 };
 addEventListener('keydown',e=>{if(!e.repeat&&!e.ctrlKey&&!e.metaKey)act[e.code]?.();label()});
 for(const button of document.querySelectorAll('[data-key]'))button.onclick=()=>{const code=button.dataset.key;(act[code]??game.act[code])();label();button.blur()};
-const label=()=>queueMicrotask(()=>{$('weather').textContent=game.state.wet?'Stop the rain':'Bring the rain';$('mute').textContent=game.state.muted?'Unmute':'Mute';$('mouse').textContent=game.state.free?'Capture cursor':'Free cursor (drag to look)';localStorage.harborFree=Number(game.state.free)});label();
+const label=()=>queueMicrotask(()=>{$('weather').textContent=game.state.wet?'Stop the rain':'Bring the rain';$('hour').textContent=game.state.dusk?'Night':'Sunset';$('mute').textContent=game.state.muted?'Unmute':'Mute';$('mouse').textContent=game.state.free?'Capture cursor':'Free cursor (drag to look)';localStorage.harborFree=Number(game.state.free)});label();
 $('scale').onchange=()=>{localStorage.harborScale=$('scale').value;fit()};
 addEventListener('resize',fit);fit();
 const start=performance.now();

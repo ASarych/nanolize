@@ -33,6 +33,7 @@ try{
  await page.keyboard.down('w');await page.waitForTimeout(1500);await page.keyboard.up('w');
  assert((await at()).z<8.7,'Walked through a building');
  await page.keyboard.press('t');await page.waitForFunction(()=>harbor.world.U.uWet.value<.6);await page.keyboard.press('t');
+ await page.keyboard.press('n');await page.waitForFunction(()=>harbor.state.sunlight===1);await page.keyboard.press('n');await page.waitForFunction(()=>harbor.state.sunlight===0);
  await page.keyboard.press('r');assert.deepEqual(await at(),from,'Restart did not return to the start');
  await page.setViewportSize({width:400,height:240});await page.waitForFunction(()=>Math.abs(harbor.canvas.width/harbor.canvas.height-400/240)<.02);
  if(gpu)await page.setViewportSize({width:1280,height:720});

@@ -57,9 +57,11 @@ export async function play({scene,cam,rdr,W,H}){
  }
  rdr.shadowMap.enabled=true;rdr.shadowMap.type=THREE.PCFSoftShadowMap;
  const world=city({scene,skins:await surfaces()}), actors=life({scene,cam,world}), optics=view({scene,cam,rdr,world});
- await surroundings({scene,cam,rdr},[235,15,0]);
+ const setTime=await surroundings({scene,cam,rdr,world},[235,15,0]);
+ // The film's painted night skyline and lamp halos give way to the real sky at dusk.
+ const painted=[];scene.traverse(o=>{if(o.isPoints||o.geometry?.parameters?.radiusTop===900){o.material.transparent=true;o.material.depthWrite=false;if(!o.isPoints)o.renderOrder=-.5;painted.push([o,o.material.opacity])}});
  const el=rdr.domElement, orbit=new OrbitControls(cam,el), keys=new Set(), stick={x:0,y:0}, at=new THREE.Vector3(), dir=new THREE.Vector3();
- const state={walk:false,free:false,wet:1,time:0,moved:0,audio:null,muted:false};
+ const state={walk:false,free:false,wet:1,dusk:false,sunlight:0,time:0,moved:0,audio:null,muted:false};
  let yaw,pitch,eye,phase,last=performance.now();
  const restart=()=>{at.set(START.x,groundY(START.x,START.z),START.z);({yaw,pitch}=START);eye=1.66;phase=0;if(state.walk)place()};
  const place=()=>{cam.position.set(at.x,at.y+eye+.025*Math.sin(phase*2),at.z);cam.rotation.set(pitch,yaw,0,'YXZ')};
@@ -75,6 +77,7 @@ export async function play({scene,cam,rdr,W,H}){
   KeyR:restart,
   KeyT(){state.wet=state.wet>.5?0:1},
   KeyL(){state.free=!state.free;if(state.free)document.exitPointerLock?.();else if(state.walk)leave()},
+  KeyN(){state.dusk=!state.dusk},
   KeyM(){state.muted=!state.muted;if(state.audio)state.audio.master.gain.setTargetAtTime(state.muted?0:.5,state.audio.ctx.currentTime,.05)},
  };
  el.addEventListener('click',()=>{if(state.free){if(!state.walk)enter()}else if(!state.walk||document.pointerLockElement!==el)el.requestPointerLock?.()?.catch(error=>console.warn(error))});
@@ -116,8 +119,9 @@ export async function play({scene,cam,rdr,W,H}){
   const now=performance.now(),dt=Math.min(.05,(now-last)/1000);last=now;state.time+=dt;
   const wet=world.U.uWet;wet.value+=(state.wet-wet.value)*(1-Math.exp(-dt*1.1));
   if(state.walk)walk(dt);else orbit.update();
+  if(state.sunlight!==Number(state.dusk)){state.sunlight=clamp(state.sunlight+(state.dusk?dt:-dt)/2.5,0,1);const k=THREE.MathUtils.smoothstep(state.sunlight,0,1);setTime(k);for(const [o,opacity] of painted){o.material.opacity=opacity*(1-(o.isPoints?.75:1)*k);o.visible=o.material.opacity>.01}}
   cam.updateMatrixWorld();world.update(state.time,cam.position);actors.update(state.time,dt);
-  state.audio?.update({wet:wet.value,x:cam.position.x,near:Math.max(0,1-Math.abs(Math.abs(cam.position.z)-9)/6)*Number(Math.abs(cam.position.x)>186)});
+  state.audio?.update({wet:wet.value*world.U.uFall.value,x:cam.position.x,near:Math.max(0,1-Math.abs(Math.abs(cam.position.z)-9)/6)*Number(Math.abs(cam.position.x)>186)});
  }
  const resize=(w,h,ratio=1)=>{
   rdr.setPixelRatio(1);rdr.setSize(Math.round(w*ratio),Math.round(h*ratio),false);optics.resize(Math.round(w*ratio),Math.round(h*ratio));

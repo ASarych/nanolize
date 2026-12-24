@@ -129,12 +129,12 @@ export function life({scene,cam,world}){
  let seed=17;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
  drops.setAttribute('aDrop',new THREE.InstancedBufferAttribute(Float32Array.from({length:RAIN*4},rnd),4));drops.instanceCount=RAIN;
  const rain=new THREE.Mesh(drops,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
-  vertexShader:`attribute vec4 aDrop;uniform float uTime,uWet;varying vec3 vC;varying vec2 vE;precision highp sampler3D;${NEON}
+  vertexShader:`attribute vec4 aDrop;uniform float uTime,uWet,uFall;varying vec3 vC;varying vec2 vE;precision highp sampler3D;${NEON}
    void main(){vec3 box=vec3(26.,15.,26.),p=aDrop.xyz*box-vec3(.9,1.,.3)*uTime*(9.+4.*aDrop.w);
     p=mod(p-cameraPosition+box*.5,box)-box*.5+cameraPosition;
     vec3 dir=normalize(vec3(.09,1.,.03)),toEye=normalize(cameraPosition-p),across=normalize(cross(dir,toEye));
     float d=distance(p,cameraPosition);
-    vC=(neon(p)*1.3+vec3(.05,.06,.08))*smoothstep(.5,2.5,d)*smoothstep(13.,8.,d)*step(${STREET},p.y)*uWet;vE=vec2(position.x,position.y);
+    vC=(neon(p)*1.3+vec3(.05,.06,.08))*smoothstep(.5,2.5,d)*smoothstep(13.,8.,d)*step(${STREET},p.y)*uWet*uFall;vE=vec2(position.x,position.y);
     p+=across*position.x*max(.0022,d*.0007)+dir*position.y*(.26+.2*aDrop.w);
     gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
   fragmentShader:'varying vec3 vC;varying vec2 vE;void main(){vec2 e=clamp(vec2(1.-abs(vE.x),vE.y*(1.-vE.y)),0.,1.);gl_FragColor=vec4(vC*e.x*e.y*2.2,1.);}'}));
@@ -185,7 +185,7 @@ export function life({scene,cam,world}){
     const hold=open&&k===1,raise=hold?.55:-swing*.75,bend=hold?1.5:.3,ex=.28*Math.sin(raise),ey=1.385+bob-.28*Math.cos(raise),wrist=raise+bend;
     place(man.arm,i*2+k,e*.205,1.385+bob,0,1,1,1,-raise);place(man.fore,i*2+k,e*.215,ey,ex,1,1,1,-wrist);place(man.hand,i*2+k,e*.215,ey-.28*Math.cos(wrist),ex+.28*Math.sin(wrist),1,1,1,-wrist);
    }
-   if(open){place(man.umbrella,i,.13,2.16+bob,.1,1,1,1,.06,-.08);place(man.stick,i,.19,1.72+bob,.22,1,1,1,-.25,.1)}
+   if(open&&U.uWet.value*U.uFall.value>.4){place(man.umbrella,i,.13,2.16+bob,.1,1,1,1,.06,-.08);place(man.stick,i,.19,1.72+bob,.22,1,1,1,-.25,.1)}
    else{man.umbrella.setMatrixAt(i,hidden);man.stick.setMatrixAt(i,hidden)}
   }
   for(const mesh of moving)mesh.instanceMatrix.needsUpdate=true;

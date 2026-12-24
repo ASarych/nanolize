@@ -15,13 +15,13 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
 float fbm(vec2 p){return .5*noise(p)+.3*noise(p*2.13+7.)+.2*noise(p*4.41+3.);}`;
 export const NEON=`
-uniform sampler3D uVol;
+uniform sampler3D uVol;uniform float uNeon;
 vec3 neon(vec3 p){vec3 q=(vec3(abs(p.x),p.yz)-vec3(${VOL.min}))/vec3(${VOL.size});
- return any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))?vec3(0.):texture(uVol,q).rgb;}`;
+ return any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))?vec3(0.):texture(uVol,q).rgb*uNeon;}`;
 
 // With mirrored:true everything is drawn twice, at x and -x; one light volume serves both halves.
 export function kit({scene,skins,mirrored=false}){
- const U={...skins,uLook:{value:null},uVol:{value:null},uTime:{value:0},uWet:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
+ const U={...skins,uLook:{value:null},uVol:{value:null},uTime:{value:0},uWet:{value:1},uFall:{value:1},uNeon:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
  const lights=[], obstacles=[], lamps=[], chunks=[], things=[], root=new THREE.Group();
  scene.add(root);
 
@@ -77,6 +77,41 @@ export function kit({scene,skins,mirrored=false}){
  for(const [name,geometry] of Object.entries(PROPS))KINDS[name]=[geometry,modelled];
  WINDOWS.forEach(({geometry},i)=>KINDS['window'+i]=[geometry,modelled]);
 
+ // Printed labels: paper, enamel and paint that take the same light and shadow as the surface below.
+ {
+  const page=document.createElement('canvas');page.width=2048;page.height=1024;
+  const c=page.getContext('2d'), SANS='"Yu Gothic","Hiragino Sans","Noto Sans CJK JP","Noto Sans JP",sans-serif';
+  const fill=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)}, text=(s,x,y,px,color,max,weight=800)=>{c.font=`${weight} ${px}px ${SANS}`;c.fillStyle=color;c.fillText(s,x,y,max)};
+  const small=(x,y,w,rows,color='#555')=>{for(let i=0;i<rows;i++)fill(color,x,y+i*13,w*(.55+.45*((i*7+3)%5)/4),4)};
+  const down=(s,x,y,px,color)=>[...s].forEach((ch,i)=>text(ch,x,y+i*px*1.08,px,color));
+  const LABELS={ // name: [x, y, w, h, painter]
+   plate:[0,0,128,512,()=>{fill('#1c4f9c',0,0,128,512);c.strokeStyle='#e9eef2';c.lineWidth=5;c.strokeRect(8,8,112,496);down('港町三丁目',64,62,62,'#f2f5f7');text('14',64,440,64,'#f2f5f7')}],
+   advert:[128,0,128,512,()=>{fill('#e8c51c',0,0,128,512);fill('#b3202a',0,0,128,92);text('質',64,48,72,'#fff');down('高価買取',64,150,68,'#17130a');text('駅前 2F',64,440,30,'#17130a');text('3番出口',64,480,26,'#b3202a')}],
+   hazard:[256,0,256,256,()=>{fill('#d9b21c',0,0,256,256);c.fillStyle='#17171a';for(let i=-4;i<5;i++){c.beginPath();c.moveTo(i*64,256);c.lineTo(i*64+32,256);c.lineTo(i*64+288,0);c.lineTo(i*64+256,0);c.fill()}}],
+   flyer:[512,0,192,256,()=>{fill('#efe9da',0,0,192,256);fill('#c4362f',10,10,172,58);text('求人募集',96,40,38,'#fff');text('時給1500円',96,100,32,'#222',170);small(18,132,150,5);for(let i=0;i<6;i++)fill('#b9b3a4',i*32+30,212,2,44)}],
+   gig:[704,0,192,256,()=>{const s=c.createLinearGradient(0,0,192,256);s.addColorStop(0,'#1e2a6b');s.addColorStop(.6,'#c7386d');s.addColorStop(1,'#f0a03c');c.fillStyle=s;c.fillRect(0,0,192,256);c.fillStyle='#fbe9c0';c.beginPath();c.arc(96,118,48,0,7);c.fill();text('夜光',96,120,64,'#1a1434');text('LIVE 12.24',96,206,30,'#fff',170);text('港ホール',96,236,20,'#fff')}],
+   lost:[896,0,192,256,()=>{fill('#f4f2ea',0,0,192,256);text('猫を探しています',96,24,22,'#b3202a',176);fill('#9fb0b5',26,44,140,112);c.fillStyle='#3a2f2a';c.beginPath();c.ellipse(96,122,36,30,0,0,7);c.fill();c.beginPath();c.arc(96,86,22,0,7);c.moveTo(76,78);c.lineTo(80,54);c.lineTo(94,68);c.moveTo(116,78);c.lineTo(112,54);c.lineTo(98,68);c.fill();small(20,176,152,4);text('045-000-0000',96,240,20,'#222')}],
+   smoke:[1088,0,256,256,()=>{fill('#f3f3ef',0,0,256,256);fill('#444',62,112,120,20);fill('#e08a3a',182,112,16,20);c.strokeStyle='#c8232c';c.lineWidth=20;c.beginPath();c.arc(128,120,84,0,7);c.moveTo(70,62);c.lineTo(186,178);c.stroke();text('禁煙',128,230,36,'#c8232c')}],
+   volt:[1344,0,256,256,()=>{fill('#e6bd18',0,0,256,256);c.fillStyle='#16161a';c.beginPath();c.moveTo(128,18);c.lineTo(222,176);c.lineTo(34,176);c.fill();c.fillStyle='#e6bd18';c.beginPath();c.moveTo(140,60);c.lineTo(104,120);c.lineTo(126,120);c.lineTo(114,164);c.lineTo(154,104);c.lineTo(132,104);c.fill();text('高電圧 危険',128,214,40,'#16161a',236)}],
+   notice:[1600,0,384,256,()=>{fill('#f1f1ec',0,0,384,256);fill('#2467a8',0,0,384,62);text('お知らせ',192,33,42,'#fff');small(26,92,330,9)}],
+   park:[256,256,256,256,()=>{fill('#f3f3ef',0,0,256,256);fill('#c8232c',0,0,256,86);text('駐輪禁止',128,45,56,'#fff',240);text('NO PARKING',128,122,34,'#c8232c',236);small(28,158,200,6)}],
+   hours:[512,256,192,256,()=>{fill('#17191e',0,0,192,256);text('営業中',96,46,50,'#f3e9cf');text('OPEN',96,92,30,'#d9a441');text('17:00 — 02:00',96,140,24,'#f3e9cf');small(30,176,132,4,'#8c8778')}],
+   maker:[704,256,384,128,()=>{fill('#e4e5e0',0,0,384,128);text('港電機',104,44,48,'#28486e');small(212,22,150,6);text('AC 200V  50/60Hz',118,98,20,'#444',200)}],
+   recycle:[1088,256,256,256,()=>{fill('#1d7a4c',0,0,256,256);c.strokeStyle='#eef4ef';c.lineWidth=20;for(let i=0;i<3;i++){const a=i*2.094-.9;c.beginPath();c.arc(128,102,58,a,a+1.45);c.stroke();const e=a+1.6;c.fillStyle='#eef4ef';c.beginPath();for(let k=0;k<3;k++)c.lineTo(128+58*Math.cos(e)+24*Math.cos(e+1.57+k*2.094),102+58*Math.sin(e)+24*Math.sin(e+1.57+k*2.094));c.fill()}text('びん・かん',128,212,42,'#eef4ef')}],
+   drink:[1344,256,256,256,()=>{const s=c.createLinearGradient(0,0,0,256);s.addColorStop(0,'#c9202c');s.addColorStop(1,'#7c0f1c');c.fillStyle=s;c.fillRect(0,0,256,256);fill('#1a1412',96,60,64,128);fill('#d8b25a',96,82,64,46);text('珈琲',128,106,28,'#1a1412');text('港の一杯',128,30,40,'#fff');text('BLACK',128,222,44,'#fff')}],
+   freight:[1600,256,384,256,()=>{c.clearRect(0,0,384,256);text('KANAMI',192,62,88,'#e9e6dc',370,900);text('HRBU 214 706 5',192,142,44,'#e9e6dc',360);small(40,190,240,4,'#e9e6dc')}],
+   tag:[704,384,384,256,()=>{c.lineJoin='round';c.lineWidth=20;c.strokeStyle='#14161c';c.font=`italic 900 120px ${SANS}`;c.save();c.translate(192,128);c.rotate(-.1);c.strokeText('波Kaze',0,0,350);c.fillStyle='#56c8d8';c.fillText('波Kaze',0,0,350);c.restore()}],
+  };
+  c.textAlign='center';c.textBaseline='middle';
+  const map=new THREE.CanvasTexture(page);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
+  const printed=lit({roughness:.62,map,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1},{color:'{float age=fbm(vP.xy*2.1+vP.z*1.7);diffuseColor.rgb*=.72+.42*age;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33)))*vec3(.95,.85,.7),.5*smoothstep(.5,.75,age));}'});
+  for(const [name,[x,y,w,h,paint]] of Object.entries(LABELS)){
+   c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.translate(x,y);paint();c.restore();
+   const plane=new THREE.PlaneGeometry(),uv=plane.attributes.uv;for(let i=0;i<4;i++)uv.setXY(i,(x+uv.getX(i)*w)/2048,1-(y+(1-uv.getY(i))*h)/1024);
+   KINDS['label.'+name]=[plane,printed];
+  }
+ }
+
  // Lettering is painted into the atlas the first time a text is used.
  const sheet=document.createElement('canvas');sheet.width=4096;sheet.height=2048;
  const g=sheet.getContext('2d'), cells=new Map(), HUES=[[1,.16,.42],[.1,.85,1],[1,.62,.18],[.35,1,.62],[.68,.36,1],[1,.3,.16],[.95,.9,.72],[.25,.5,1]];
@@ -104,8 +139,7 @@ export function kit({scene,skins,mirrored=false}){
   g.fillStyle='#e9eef2';g.fillRect(0,0,w,h);g.fillStyle='#f4fbff';g.fillRect(18,22,w-36,290);
   for(let r=0;r<3;r++)for(let c=0;c<7;c++){
    const x=26+c*30,y=40+r*94;
-   g.fillStyle=css(HUES[(r*5+c*3+text.length)%8],.8);g.fillRect(x,y+12,22,56);g.fillStyle='#ffffffb0';g.fillRect(x+3,y+14,4,50);
-   g.fillStyle='#1b2028';g.fillRect(x-4,y+72,30,8);g.fillStyle=(r+c)%4?'#33dd77':'#ff4433';g.fillRect(x+7,y+74,8,4);
+   g.fillStyle='#1b2028';g.fillRect(x-4,y+72,30,12);g.fillStyle=(r+c)%4?'#33dd77':'#ff4433';g.fillRect(x+7,y+76,8,4);
   }
   g.fillStyle='#10141b';g.fillRect(28,420,w-56,62);g.fillRect(186,330,44,70);g.fillStyle='#64e0ff';g.fillRect(192,338,32,18);
   g.font=`900 40px ${FONT}`;g.fillStyle='#c01a30';g.fillText(text,98,366,150);
@@ -133,11 +167,11 @@ export function kit({scene,skins,mirrored=false}){
  signMat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,U);
   shader.vertexShader='attribute vec4 aCell;attribute vec3 aData;varying vec3 vData;varying vec2 vQuad;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv=aCell.xy+uv*aCell.zw;vData=aData;vQuad=uv;');
-  shader.fragmentShader='uniform float uTime;varying vec3 vData;varying vec2 vQuad;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+  shader.fragmentShader='uniform float uTime,uNeon;varying vec3 vData;varying vec2 vQuad;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    float n=fract(sin(floor(uTime*14.)*12.9+vData.x*78.)*43758.5),flick=vData.x>.93?mix(.25,1.,step(.35,n)):1.-.05*n;
    if(vData.z>.5){float sweep=fract(vQuad.y+uTime*.11+vData.x);
     diffuseColor.rgb*=(.72+.28*sin(vQuad.y*420.))*(1.+.7*smoothstep(.94,1.,sweep));}
-   diffuseColor.rgb*=vData.y*flick;`);
+   diffuseColor.rgb*=vData.y*flick*(.3+.7*uNeon);`);
  };
  const shellMat=lit({roughness:.75},{
   vertex:'attribute vec4 aSize;attribute vec4 aLook;varying vec4 vSize,vLook;varying vec3 vL,vFace,vEye,vOut;',
@@ -242,7 +276,7 @@ export function kit({scene,skins,mirrored=false}){
     }
    }
   }else{diffuseColor.rgb*=.55;fRough=.5;}`,
-  rough:'roughnessFactor=fRough;',normal:'normal=relief(normalize(normal+(viewMatrix*vec4(fBend,0.)).xyz),-vViewPosition,fBump);',emissive:'totalEmissiveRadiance+=fGlow;',
+  rough:'roughnessFactor=fRough;',normal:'normal=relief(normalize(normal+(viewMatrix*vec4(fBend,0.)).xyz),-vViewPosition,fBump);',emissive:'totalEmissiveRadiance+=fGlow*(.35+.65*uNeon);',
  });
 
  // The pen draws in the frame of the current object. Mirroring conjugates the matrix, so lettering stays readable.
@@ -277,6 +311,7 @@ export function kit({scene,skins,mirrored=false}){
   wire(a,b,sag,r=.025){const at=t=>a.map((v,i)=>v+(b[i]-v)*t-(i===1?sag*4*t*(1-t):0));for(let i=0;i<8;i++)pen.seg(at(i/8),at((i+1)/8),r,0x0b0d12)},
   light(x,y,z,color,power,radius=11){if(!flip)lights.push([...spot(x,y,z),...color.map(c=>c*power*1.7),radius])},
   lamp(x,y,z){lamps.push(spot(x,y,z))}, // A place for one of the shadow-casting spots.
+  label(name,x,y,z,w,h,options){pen.block('label.'+name,x,y,z,w,h,1,0xffffff,options)},
   solid(w,d,x=0,z=0){const [px,,pz]=spot(x,0,z),e=M.elements;obstacles.push([px,pz,w/2,d/2,e[0],e[2]])},
   sign(kind,text,x,y,z,w,h,{color,neon=false,ry=0,power=1,screen=0,glow=1}){
    const uv=cell(kind,text,color,neon);L.compose(A.set(x,y,z),Q.setFromEuler(E.set(0,ry,0)),B.set(w,h,1));
@@ -347,24 +382,54 @@ export function kit({scene,skins,mirrored=false}){
   add(...list){things.push(...list);return list.length>1?list:list[0]},
   remove(thing){const i=things.indexOf(thing);if(i>=0)things.splice(i,1)},
   blocked:(x,z)=>obstacles.some(([a,b,w,d,c,s])=>{const dx=x-a,dz=z-b;return Math.abs(dx*c+dz*s)<w&&Math.abs(dz*c-dx*s)<d}),
-  update,
+  update,daylight:k=>daylight(k),now:()=>now,key:()=>({sun,tone}),
  };
 
- scene.add(new THREE.HemisphereLight(0x6d86b8,0x2a2030,.32));
+ // One key light gives every object a shape: the moon at night, a low sun along the avenue at dusk. Its shadow box follows the eye.
+ const NIGHT={sun:[.34,.46,.75],from:[-.42,.78,.46],sky:[.22,.32,.6],earth:[.05,.035,.06],top:[.0025,.005,.014],low:[.012,.013,.03],neon:1,fall:1,air:.0015,exposure:1,lamp:1,fog:.0026};
+ const DUSK={sun:[11.5,6.6,3.3],from:[.8,.6,.17],sky:[1.75,1.9,2.35],earth:[1.15,.82,.62],top:[.13,.25,.5],low:[1.15,.62,.34],neon:.5,fall:0,air:.009,exposure:.86,lamp:.25,fog:.0021};
+ const now=structuredClone(NIGHT), sun=new THREE.DirectionalLight(0xffffff,1), dome=new THREE.HemisphereLight(0xffffff,0xffffff,1), HALF=62;
+ sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-HALF,right:HALF,top:HALF,bottom:-HALF,near:1,far:420});
+ sun.shadow.autoUpdate=false;sun.shadow.bias=-.0004;sun.shadow.normalBias=.045;sun.shadow.camera.layers.enable(DETAIL);scene.add(sun,sun.target,dome);
+ const tone={uTop:{value:new THREE.Vector3()},uLow:{value:new THREE.Vector3()},uSun:{value:new THREE.Vector3()},uSunColor:{value:new THREE.Vector3()},uTime:U.uTime};
+ const sky=new THREE.Mesh(new THREE.SphereGeometry(940,48,24),new THREE.ShaderMaterial({uniforms:tone,side:THREE.BackSide,depthWrite:false,
+  vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`uniform vec3 uTop,uLow,uSun,uSunColor;uniform float uTime;varying vec3 v;${NOISE}
+   void main(){vec3 d=normalize(v);float up=max(d.y,0.),s=max(dot(d,uSun),0.);vec3 c=mix(uLow,uTop,1.-exp(-up*3.6));
+    vec2 p=d.xz/(d.y+.16);float cloud=smoothstep(.46,.78,fbm(p*1.3+uTime*.004)+.22*fbm(p*5.+3.)-.08)*smoothstep(.02,.22,d.y);
+    c=mix(c,uLow*.75+uSunColor*(.016+.07*pow(s,5.)),cloud*.75);
+    c+=uSunColor*(.045*pow(s,7.)+.16*pow(s,90.)+6.*smoothstep(.99985,.99995,s));gl_FragColor=vec4(c,1.);}`}));
+ sky.renderOrder=-1;sky.frustumCulled=false;scene.add(sky);scene.fog??=new THREE.FogExp2(0,.0026);
+ // k runs from night (0) to dusk (1).
+ function daylight(k){
+  for(const key in now)now[key]=Array.isArray(now[key])?NIGHT[key].map((a,i)=>a+(DUSK[key][i]-a)*k):NIGHT[key]+(DUSK[key]-NIGHT[key])*k;
+  sun.color.setRGB(...now.sun);dome.color.setRGB(...now.sky);dome.groundColor.setRGB(...now.earth);
+  tone.uTop.value.set(...now.top);tone.uLow.value.set(...now.low);tone.uSun.value.set(...now.from).normalize();tone.uSunColor.value.set(...now.sun);
+  scene.fog.color.setRGB(...now.low);scene.fog.density=now.fog;U.uNeon.value=now.neon;U.uFall.value=now.fall;
+ }
+ daylight(0);
+ const right=new THREE.Vector3(), upward=new THREE.Vector3();
+ function aim(){ // Whole-texel steps keep shadow edges still while walking.
+  const d=tone.uSun.value,texel=2*HALF/4096;right.set(0,1,0).cross(d).normalize();upward.crossVectors(d,right);
+  const a=Math.round(eye.dot(right)/texel)*texel,b=Math.round(eye.dot(upward)/texel)*texel,c=eye.dot(d);
+  sun.target.position.set(0,0,0).addScaledVector(right,a).addScaledVector(upward,b).addScaledVector(d,c);sun.position.copy(sun.target.position).addScaledVector(d,230);
+  sun.target.updateMatrixWorld();
+ }
  // Four real shadow-casting spots follow the nearest lamps; their weight fades to zero before a lamp is swapped out.
  const spots=Array.from({length:4},()=>{
   const s=new THREE.SpotLight(0xffc68c,0,19,1.12,.65,1.6);
-  s.castShadow=true;s.shadow.mapSize.set(1024,1024);s.shadow.camera.near=.3;s.shadow.bias=-.0015;s.shadow.normalBias=.03;s.shadow.camera.layers.enable(DETAIL);
+  s.castShadow=true;s.shadow.autoUpdate=false;s.shadow.mapSize.set(1024,1024);s.shadow.camera.near=.3;s.shadow.bias=-.0015;s.shadow.normalBias=.03;s.shadow.camera.layers.enable(DETAIL);
   scene.add(s,s.target);return s;
  });
+ let odd=false;
  const eye=new THREE.Vector3(), sphere=new THREE.Sphere();
  function update(time,position){
-  U.uTime.value=time;eye.copy(position);
+  U.uTime.value=time;eye.copy(position);sky.position.copy(eye);aim();odd=!odd;sun.shadow.needsUpdate=!odd||!time; // Sun and lamps redraw their shadows on alternate frames.
   const sorted=lamps.map(l=>[Math.hypot(l[0]-eye.x,l[2]-eye.z),l]).sort((a,b)=>a[0]-b[0]),edge=Math.min(60,sorted[4]?.[0]??60);
   spots.forEach((s,i)=>{
-   if(!sorted[i]){s.intensity=0;s.shadow.autoUpdate=false;return}
+   if(!sorted[i]){s.intensity=0;return}
    const [d,[x,y,z]]=sorted[i];
-   s.position.set(x,y,z);s.target.position.set(x,STREET,z);s.intensity=150*Math.min(1,Math.max(0,(edge-d)/6));s.shadow.autoUpdate=s.intensity>0; // Never hide a light: a new light count recompiles every material.
+   s.position.set(x,y,z);s.target.position.set(x,STREET,z);s.intensity=150*now.lamp*Math.min(1,Math.max(0,(edge-d)/6));s.shadow.needsUpdate=s.intensity>0&&(odd||!time); // Never hide a light: a new light count recompiles every material.
   });
   for(const mesh of chunks){sphere.copy(mesh.boundingSphere);mesh.visible=sphere.distanceToPoint(eye)<mesh.userData.reach}
  }

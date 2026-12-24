@@ -9,7 +9,7 @@ const merge=parts=>mergeGeometries(parts.map(([geometry,x,y,z,color=WHITE,rx=0,r
  g.setAttribute('color',new THREE.Float32BufferAttribute(Array.from({length:g.attributes.position.count},()=>c.toArray()).flat(),3));
  return g;
 }));
-const box=(w,h,d,r=0)=>r?new RoundedBoxGeometry(w,h,d,1,r):new THREE.BoxGeometry(w,h,d), rod=(r,l,n=6)=>new THREE.CylinderGeometry(r,r,l,n), hoop=(R,r,arc=Math.PI*2)=>new THREE.TorusGeometry(R,r,4,18,arc);
+const box=(w,h,d,r=0)=>r?new RoundedBoxGeometry(w,h,d,1,r):new THREE.BoxGeometry(w,h,d), rod=(r,l,n=6)=>new THREE.CylinderGeometry(r,r,l,n), hoop=(R,r,arc=Math.PI*2,n=18)=>new THREE.TorusGeometry(R,r,n<18?3:4,n,arc);
 const times=(n,f)=>Array.from({length:n},(_,i)=>f(i)).flat();
 const one=part=>[part];
 
@@ -30,7 +30,7 @@ export const WINDOWS=[ // Same bay widths and openings as the facade shader, by 
 const bottles=times(6,i=>one([rod(.05,.2),-.3+i*.12,.45,.0,[0x5a3a1c,0x2d5a34][i%2]]));
 export const PROPS={
  aircon:merge([
-  [box(.84,.58,.32,.035),0,.33,.2,0xd6d8d3],[hoop(.21,.012),-.13,.33,.365,GREY],[hoop(.14,.008),-.13,.33,.37,GREY],[hoop(.07,.008),-.13,.33,.372,GREY],[rod(.205,.02,20),-.13,.33,.352,0x15181b,Math.PI/2],
+  [box(.84,.58,.32,.035),0,.33,.2,0xd6d8d3],[hoop(.21,.012,Math.PI*2,14),-.13,.33,.365,GREY],[hoop(.13,.008,Math.PI*2,10),-.13,.33,.37,GREY],[rod(.205,.02,20),-.13,.33,.352,0x15181b,Math.PI/2],
   ...times(3,i=>one([box(.38,.05,.008),-.13,.33,.362,0x4b5156,0,0,i*Math.PI/3])),...times(8,i=>one([box(.17,.012,.02),.29,.14+i*.05,.362,0x8d9291])),
   ...[-.3,.3].flatMap(x=>[[box(.04,.04,.42),x,.02,.2,DARK],[box(.03,.3,.03),x,-.13,.03,DARK,-.0],[box(.03,.4,.03),x,-.12,.2,DARK,.85]]),
   [rod(.022,.7),.46,.05,.1,0xc9c5b6],[rod(.03,.5),.38,.05,.06,0xe0dccd,0,0,.5],
@@ -41,6 +41,10 @@ export const PROPS={
   [box(.6,.2,.05,.015),-.1,.3,.35,0x0c0e11],[box(.62,.03,.09),-.1,.42,.37,STEEL],[box(.16,.4,.04,.01),.38,.52,.36,STEEL],[box(.09,.05,.02),.38,.63,.385,0x0c0e11],[box(.05,.05,.03),.38,.47,.385,DARK],
   ...times(6,i=>one([box(.02,.022,.5),.521,.3+i*.05,-.02,DARK])),
  ]),
+ drinks:merge(times(3,r=>times(7,c=>{ // Cans and bottles in the window of a vending machine.
+  const x=(c-3)*.109,y=1.655-r*.195,k=(r*5+c*3)%8,tint=[0xb3202a,0x1d5fa8,0xe0a020,0x2c8a4a,0x2a1c16,0xe8e4d6,0xd8612a,0x5a3a8a][k],tall=(r+k)%3===0;
+  return [[rod(.037,tall?.15:.12,10),x,y-(tall?.01:.025),.03,tint],[rod(.0375,.035,10),x,y-.02,.0301,k%2?0xf0ece0:0xd8b25a],[rod(tall?.014:.03,tall?.05:.012,8),x,y+(tall?.085:.04),.03,STEEL]];
+ }))),
  crate:merge([ // Beer crate with bottles.
   ...[-.2,.2].flatMap(z=>times(3,i=>one([box(.62,.075,.025),0,.06+i*.11,z]))),...[-.31,.31].flatMap(x=>times(3,i=>one([box(.025,.075,.4),x,.06+i*.11,0]))),
   ...[-.3,.3].flatMap(x=>[-.19,.19].map(z=>[box(.04,.34,.04),x,.17,z])),[box(.6,.02,.38),0,.02,0],...[-.1,.08].flatMap(z=>bottles.flatMap(([g,x,y,,c])=>[[g,x*.95,.26,z,c],[rod(.018,.12),x*.95,.4,z,c]])),

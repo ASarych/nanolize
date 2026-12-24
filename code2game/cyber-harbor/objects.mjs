@@ -118,7 +118,7 @@ export class Awning extends Fixture{
 export class Canopy extends Fixture{static defaults={width:6,color:0x232933};draw(pen){pen.block('metal',0,3.15,.6,this.width,.12,1.2,this.color)}}
 export class Door extends Fixture{static defaults={width:2.1,color:0xffffff};draw(pen){pen.block('entrance',0,0,0,this.width/2.1,1,1,this.color)}}
 export class Shutter extends Fixture{static defaults={width:null,color:0xffffff};draw(pen){pen.block('housing',0,2.94,0,this.span-.5,1,1,this.color)}}
-export class Aircon extends Fixture{static defaults={floor:1};draw(pen){pen.block('aircon',0,.12,.12,1,1,1,0xffffff)}}
+export class Aircon extends Fixture{static defaults={floor:1};draw(pen){pen.block('aircon',0,.12,.12,1,1,1,0xffffff);pen.label('maker',.285,.66,.285,.2,.066)}}
 export class Balcony extends Fixture{
  static defaults={floor:1,width:3.6,color:0x6d6a66,laundry:false,aircon:false};
  draw(pen){
@@ -133,7 +133,11 @@ export class Drainpipe extends Fixture{
  draw(pen){const h=this.parent.house.height;pen.block('tube',0,h/2,.14,.13,h,.13,this.color);for(let y=2;y<h;y+=STOREY)pen.block('metal',0,y,.12,.24,.07,.2,0x31373f)}
 }
 export class Duct extends Fixture{draw(pen){pen.block('duct',0,3.2,0,1,this.parent.house.height-3.6,1,0xffffff)}}
-export class Meter extends Fixture{draw(pen){pen.block('meter',0,1.35,.24,.7,.8,.8,0xffffff)}}
+export class Meter extends Fixture{draw(pen){pen.block('meter',0,1.35,.24,.7,.8,.8,0xffffff);pen.label('volt',0,1.2,.4,.13,.13)}}
+export class Label extends Fixture{ // Paper or enamel on the wall: flyer, gig, lost, notice, hours, smoke, park, volt, plate, advert, hazard, recycle, drink, maker, freight, tag.
+ static defaults={kind:'notice',width:.42,height:.3,y:1.6};
+ draw(pen){pen.label(this.kind,0,0,this.z||.02,this.width,this.height)}
+}
 export class Lanterns extends Fixture{
  static defaults={count:5,color:[2.1,.3,.09]};
  draw(pen){for(let k=0;k<this.count;k++){
@@ -146,7 +150,8 @@ export class Lanterns extends Fixture{
 // ——— Things that stand on the pavement: by a wall or on their own.
 export class Vending extends Thing{
  static defaults={color:0xa01526,panel:'あったか'};
- draw(pen){pen.block('vending',0,0,.48,1,1,1,this.color);pen.sign('vending',this.panel,0,1.28,.852,.93,1.06,{color:[.75,.9,1],power:1.5,glow:1.2});pen.solid(1.6,1.3,0,.48)}
+ draw(pen){pen.block('vending',0,0,.48,1,1,1,this.color);pen.sign('vending',this.panel,0,1.28,.852,.93,1.06,{color:[.75,.9,1],power:1.5,glow:1.2});pen.block('drinks',0,0,.852,1,1,1,0xffffff);
+  for(const k of [-1,1])pen.label('drink',k*.526,1.12,.48,.6,1.1,{ry:k*Math.PI/2});pen.label('recycle',-.33,.56,.845,.17,.17);pen.solid(1.6,1.3,0,.48)}
 }
 export class Stack extends Thing{ // kind: crate, carton, bag.
  static defaults={kind:'crate',color:0xb58a1e,count:4};
@@ -165,12 +170,17 @@ export class StreetLamp extends Thing{ // The arm reaches out along +z.
   pen.block('tube',0,3.2,0,.15,6.4,.15,0x2f3640,{detail:false});pen.block('tube',0,.35,0,.32,.7,.32,0x2f3640);pen.seg([0,6.3,0],[0,6.75,1.9],.09,0x2f3640);
   pen.block('metal',0,6.72,2.2,.36,.12,1.05,0x2f3640);pen.block('glow',0,6.64,2.2,.28,.05,.9,WARM,{detail:false});
   pen.light(0,4.2,2.2,[1,.72,.44],1.5,12);pen.lamp(0,6.55,2.2);pen.solid(.6,.6);
+  pen.block('metal',0,2.35,.1,.44,.44,.03,0xb9bec2);pen.label(pen.pick(['park','smoke']),0,2.35,.118,.42,.42);pen.label(pen.pick(['park','smoke']),0,2.35,.083,.42,.42,{ry:Math.PI});
  }
 }
 export class PowerPole extends Thing{
  static defaults={transformer:false,next:0,across:0,wall:0}; // Cable runs: to the next pole along x, over the street and to a wall along z.
  draw(pen){
   pen.block('tube',0,5,0,.27,10,.27,0x5b5a58,{detail:false});pen.solid(.8,.8);
+  for(const k of [-1,1]){ // Enamel plates, a hazard band and flyers wrap the pole.
+   pen.block('metal',k*.15,2.75,0,.02,1.3,.33,0x9aa0a4);pen.label(k>0?'plate':'advert',k*.162,2.75,0,.31,1.26,{ry:k*Math.PI/2});
+   pen.label('hazard',k*.139,.62,0,.24,.62,{ry:k*Math.PI/2});pen.label('hazard',0,.62,k*.139,.24,.62,{ry:k>0?0:Math.PI});pen.label(pen.pick(['flyer','lost','gig']),0,1.55,k*.139,.21,.29,{ry:k>0?0:Math.PI});
+  }
   for(const y of [8.6,9.4])pen.block('metal',0,y,0,.1,.1,2.1,0x484d54);
   for(const q of [-.8,0,.8]){pen.block('tube',0,9.55,q,.1,.22,.1,0xcfd3d2);if(this.next)pen.wire([0,9.6,q],[this.next,9.6,q],1.1)}
   if(this.transformer)pen.block('tube',.42,7.5,0,.55,.95,.55,0x7b8186);
@@ -193,7 +203,7 @@ export class TrafficLight extends Thing{ // The arm reaches out along +z.
   pen.light(0,4.8,3,[.1,1,.6],.35,6);pen.solid(.6,.6);
  }
 }
-export class Container extends Thing{static defaults={color:0x7c2f27};draw(pen){pen.block('ribbed',0,1.25,0,8.4,2.5,2.5,this.color,{detail:false})}}
+export class Container extends Thing{static defaults={color:0x7c2f27};draw(pen){pen.block('ribbed',0,1.25,0,8.4,2.5,2.5,this.color,{detail:false});for(const k of [-1,1])pen.label('freight',2.6*k,1.7,k*1.262,2.1,1.4,{ry:k>0?0:Math.PI})}}
 
 // ——— Roof parts.
 export class WaterTank extends Thing{draw(pen){pen.block('tank',0,0,0,1,1,1,0xffffff,{detail:false})}}

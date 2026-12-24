@@ -13,8 +13,6 @@ for(const [a,b] of [
  [' const NR=1400',` let game=null;
  if(interactive){
   for(const car of cars)car.visible=false;
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.MeshBasicMaterial({color:BG,side:THREE.BackSide,fog:false})));
-  scene.fog.density=.0026;
   game=window.harbor=await play({scene,cam,rdr,W,H});
  }
  const NR=1400`],
