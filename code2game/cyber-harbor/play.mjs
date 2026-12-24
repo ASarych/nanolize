@@ -120,7 +120,7 @@ export async function play({scene,cam,rdr,W,H}){
   const wet=world.U.uWet;wet.value+=(state.wet-wet.value)*(1-Math.exp(-dt*1.1));
   if(state.walk)walk(dt);else orbit.update();
   if(state.sunlight!==Number(state.dusk)){state.sunlight=clamp(state.sunlight+(state.dusk?dt:-dt)/2.5,0,1);const k=THREE.MathUtils.smoothstep(state.sunlight,0,1);setTime(k);for(const [o,opacity] of painted){o.material.opacity=opacity*(1-(o.isPoints?.75:1)*k);o.visible=o.material.opacity>.01}}
-  cam.updateMatrixWorld();world.update(state.time,cam.position);actors.update(state.time,dt);
+  cam.updateMatrixWorld();world.update(state.time,cam.position,cam);actors.update(state.time,dt);
   state.audio?.update({wet:wet.value*world.U.uFall.value,x:cam.position.x,near:Math.max(0,1-Math.abs(Math.abs(cam.position.z)-9)/6)*Number(Math.abs(cam.position.x)>186)});
  }
  const resize=(w,h,ratio=1)=>{
@@ -131,7 +131,7 @@ export async function play({scene,cam,rdr,W,H}){
  optics.resize(W,H);
  { // Draw everything once from the pavement so that no shader is left to compile during the walk.
   const {position,quaternion}=cam.clone();
-  place();cam.updateMatrixWorld();world.update(0,cam.position);actors.update(0,0);
+  place();cam.updateMatrixWorld();world.update(0,cam.position,cam);actors.update(0,0);
   const culled=[];scene.traverse(o=>{if(o.isMesh){culled.push([o,o.frustumCulled,o.visible]);o.frustumCulled=false;if(world.chunks.includes(o))o.visible=true}});
   optics.reflect();optics.present();
   for(const [o,frustumCulled,visible] of culled)Object.assign(o,{frustumCulled,visible});

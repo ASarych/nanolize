@@ -2,7 +2,8 @@
 //  const house=world.add(new House({x:280,wall:'brick'}));   house.front.shop.goods='books';   house.front.add(new Awning(),new Sign({text:'古書'}));
 // Metres; y=0 is the pavement and +z is the front. A part on a wall uses x along the wall, z away from it and floor for its height.
 import {WINDOWS} from './props.mjs';
-import {GROUND,STOREY,bays} from './kit.mjs';
+import {GROUND,STOREY,bays,lehmer} from './kit.mjs';
+import {CEILING} from './interior.mjs';
 
 const defaultsOf=type=>type===Function.prototype?{}:{...defaultsOf(Object.getPrototypeOf(type)),...(Object.hasOwn(type,'defaults')?type.defaults:{})};
 const WARM=[5,3.7,2.3], SASH=['sash','ribbon','tall','slider'];
@@ -22,22 +23,69 @@ export class Thing{
  draw(){}
 }
 
-// What stands behind one shop window. An empty shop is a lit bare room.
-export class Shop{
- constructor(options={}){Object.assign(this,{goods:'none',counter:false,clerk:false,lamps:false,lit:true},options)}
+// The room behind one shop window; an empty shop is a lit bare room. goods, counter, clerk and lamps furnish it quickly.
+// Add furniture for the rest: x runs across, z from the glass inwards (negative), y from the floor.
+//  house.front.bay(1).add(new Table({x:-.6,z:-1.8}),new Chair({x:-.6,z:-2.5}));
+export class Shop extends Thing{
+ static defaults={goods:'none',counter:false,clerk:false,lamps:false,lit:true,wall:0xb9b2a6};
+ // Only near the eye; from afar the facade shader paints goods, counter, clerk and lamps.
+ furnish(pen,{width:w,depth:d,left,right,tone}){
+  const {goods}=this, wood=goods==='diner'||goods==='books', wall=wood?'panelling':'wall', paint=wood?(goods==='diner'?0x7a5238:0x6f5442):this.wall, back=.42*d, put=(thing,seed)=>{thing.seed=this.seed*31+seed;pen.draw(thing)};
+  pen.block(wall,0,CEILING/2,-d,w,CEILING,1,paint);
+  if(!left)pen.block(wall,-w/2,CEILING/2,-d/2,d,CEILING,1,paint,{ry:Math.PI/2});
+  if(!right)pen.block(wall,w/2,CEILING/2,-d/2,d,CEILING,1,paint,{ry:-Math.PI/2});
+  pen.block('flooring',0,.01,-d/2,w,d,1,wood?0x7a6450:0x9a948a,{pitch:-Math.PI/2});pen.block('wall',0,CEILING,-d/2,w,d,1,0xc9c5bc,{pitch:Math.PI/2});
+  if(this.lit)for(const x of [-.25,.25])for(const z of [-.25,-.75])pen.block('glow',x*w,CEILING-.02,z*d,w*.16,.03,d*.3,lampHue(tone).map(c=>c*3));
+  if(goods==='books'||goods==='groceries'){
+   const run=(length,place)=>{const n=Math.floor((length+.05)/.98);for(let k=0;k<n;k++)place((k-(n-1)/2)*.98,k)};
+   run(w-(left?0:.32)-(right?0:.32),(x,k)=>put(goods==='groceries'&&k===0?new Fridge({x,z:-d}):new Shelf({x,z:-d,goods}),k));
+   for(const [open,s] of [[left,-1],[right,1]])if(!open)run(d-1.2,(z,k)=>put(new Shelf({x:s*w/2,z:z-d/2-.15,turn:-s*Math.PI/2,goods}),10+k+s));
+   if(tone>.35||!this.counter)put(new Table({x:(tone-.5)*.5,z:-Math.min(1.25,d*.26),dressing:goods==='books'?'stacks':'fruit'}),20);
+  }else if(goods==='diner'){
+   for(let x=.35-w/2,k=0;x<w/2-.2;x+=.32,k++)pen.label(['menu','special','dish'][(k*2+this.seed)%3],x,1.95,.02-d,.17,.72);
+   for(const [open,s] of [[left,-1],[right,1]])if(!open)for(let z=.8-d,k=0;z<-1;z+=.42,k++)pen.label(['dish','menu','special'][(k+this.seed)%3],s*(w/2-.02),1.95,z,.17,.72,{ry:-s*Math.PI/2});
+   if(this.counter)for(let k=-1;k<2;k++)put(new Stool({x:k*w*.24,z:.62-back}),30+k);
+   if(d>4.5||!this.counter){const s=tone>.5?1:-1;put(new Table({x:s*(w/2-.75),z:-.95,dressing:'dishes'}),34);for(const k of [-1,1])put(new Chair({x:s*(w/2-.75)+k*.62,z:-.95,turn:-k*Math.PI/2}),35+k)}
+  }
+  if(this.counter){put(new Counter({z:-back,width:w*.72}),40);put(new Till({x:w*(.3*tone-.15)+.5,y:1.03,z:-back}),41);if(goods==='diner')for(const k of [-1,1])put(new Dishes({x:k*w*.24,y:1.03,z:.12-back}),42+k)}
+  if(this.clerk)put(new Person({x:w*(.3*tone-.15),z:-back-.55,apron:true,cap:goods==='diner'}),50+Math.floor(tone*40));
+  if(this.lamps)for(let k=0,n=Math.max(1,Math.round(w/1.3));k<n;k++)put(new Pendant({x:(k-(n-1)/2)*1.3,z:-back}),45);
+  for(const part of this.parts)pen.draw(part);
+ }
 }
+const lampHue=tone=>{const k=tone*.9;return (k<.5?[1,.68,.38]:k<.72?[1,.88,.7]:k<.93?[.62,.84,1]:[1,.3,.68]).map(c=>c*.65+.35)};
 
 export class Side extends Thing{ // One wall of a house.
  static defaults={house:null,name:'',shop:null,wall:null,blind:false};
  own=new Map();
  get length(){return this.name==='front'||this.name==='back'?this.house.width:this.house.depth}
  get bays(){return bays(this.length)}
- bay(i){if(!this.own.has(i))this.own.set(i,new Shop(this.shop??{}));return this.own.get(i)} // This window alone.
+ bay(i){ // This window alone; it starts as a copy of the shared shop.
+  if(!this.own.has(i)){const {goods,counter,clerk,lamps,lit,wall,parts=[]}=this.shop??new Shop(),shop=new Shop({goods,counter,clerk,lamps,lit,wall});shop.parts=[...parts];this.own.set(i,shop)}
+  return this.own.get(i);
+ }
  shopAt(i){return this.own.has(i)?this.own.get(i):this.shop}
  bayX(i){return this.length*((i+.5)/this.bays-.5)}
+ get glazed(){return !this.blind&&(!!this.shop||this.own.size>0)}
+ get next(){const {front,right,back,left}=this.house,round=[front,right,back,left];return round[(round.indexOf(this)+1)%4]} // Its first window follows this wall's last one.
+ get before(){return this.next.next.next}
+ get roomDepth(){const across=this.next,half=across.length/2-.15;return Math.min(5.5,half,this.next.glazed||this.before.glazed?across.length/across.bays:9)} // Around a corner, rooms are as deep as the other wall's windows are wide.
+ tone(i){return lehmer(this.house.seed*61+['front','right','back','left'].indexOf(this.name)*17+i+1)()*7919%1}
+ rooms(pen){
+  const street=this.name==='front'||this.name==='back', width=this.length/this.bays, depth=this.roomDepth;
+  for(let i=0;i<this.bays;i++){
+   const shop=this.shopAt(i), first=i===0&&this.before.glazed, last=i===this.bays-1&&this.next.glazed;
+   if(!shop)continue;
+   pen.nearby(this.bayX(i),0,()=>pen.block('glass',this.bayX(i),1.675,-.12,width-.4,2.75,1,0xffffff));
+   if(!street&&(first||last))continue; // The front or back room already fills this corner.
+   const tone=this.tone(i);
+   pen.room(this.bayX(i),width,depth,lampHue(tone),shop.lit?1:.03,()=>shop.furnish(pen,{width,depth,left:first,right:last,tone}));
+  }
+ }
  draw(pen){
   const {house,length}=this, style=SASH.indexOf(house.windows), trim=house.trim, bright=Array.from({length:this.bays},(_,i)=>this.shopAt(i)?.lit?1:0).reduce((a,b)=>a+b)/this.bays;
   if(this.blind)return;
+  if(this.glazed)this.rooms(pen);
   if(bright)pen.light(0,1.9,1.3,[1,.8,.56],1.3*bright,Math.max(6,length*.75)); // Shop windows light the pavement.
   if(style>=0){
    const bay=WINDOWS[style], n=Math.max(1,Math.floor(length/bay.want+.3)), pitch=length/n;
@@ -203,6 +251,31 @@ export class TrafficLight extends Thing{ // The arm reaches out along +z.
   pen.light(0,4.8,3,[.1,1,.6],.35,6);pen.solid(.6,.6);
  }
 }
+// ——— Furniture, for a Shop or for the pavement.
+export class Shelf extends Thing{static defaults={goods:'books'};draw(pen){pen.block(this.goods+Math.floor(pen.rnd()*3),0,0,0,1,1,1,0xffffff)}} // goods: books, groceries. The back is at z=0.
+export class Fridge extends Thing{draw(pen){pen.block('fridge',0,0,0,1,1,1,0xffffff)}}
+export class Counter extends Thing{static defaults={width:2.4};draw(pen){pen.block('counter',0,0,0,this.width,1,1,0xffffff)}}
+export class Table extends Thing{static defaults={dressing:'none',color:0xffffff};draw(pen){pen.block('table',0,0,0,1,1,1,this.color);if(this.dressing!=='none')pen.block(this.dressing,0,.75,0,1,1,1,0xffffff)}} // dressing: none, dishes, stacks, fruit.
+export class Chair extends Thing{static defaults={color:0xffffff};draw(pen){pen.block('chair',0,0,0,1,1,1,this.color)}}
+export class Stool extends Thing{static defaults={color:0xffffff};draw(pen){pen.block('stool',0,0,0,1,1,1,this.color)}}
+export class Till extends Thing{draw(pen){pen.block('till',0,0,0,1,1,1,0xffffff,{ry:Math.PI})}}
+export class Dishes extends Thing{draw(pen){pen.block('dishes',0,0,0,1,1,1,0xffffff)}}
+export class Pendant extends Thing{static defaults={y:2.42};draw(pen){pen.block('pendant',0,0,0,1,1,1,0xffffff);pen.block('bulb',0,0,0,.2,.03,.2,[4,3,1.8])}}
+export class Person extends Thing{ // Looks along +z.
+ static defaults={apron:false,cap:false,shirt:null,skin:null,hair:null};
+ draw(pen){
+  const shirt=this.shirt??pen.pick([0xc9c4b6,0x2b3a52,0x6e2a26,0x4e5b46,0x8b8f96]),skin=this.skin??pen.pick([0xe0b89f,0xc79a7e,0xeecbb4,0x94694f]),hair=this.hair??pen.pick([0x0d0c0e,0x1e1613,0x3c2618,0x2a2a2e]),nod=pen.range(-.05,.1);
+  pen.block('coat',0,.93,0,1,1,1,shirt);pen.block('neck',0,1.58,.004,1,1,1,skin);pen.block('head',0,1.645,.022,1.1,1.08,1.1,skin,{pitch:nod});
+  if(this.cap){pen.block('cap',0,1.7,.0,1,1,1,0xe9e6dc,{pitch:nod})}else pen.block(pen.rnd()<.5?'hair':'bob',0,1.645,.022,1.1,1.08,1.1,hair,{pitch:nod});
+  if(this.apron){pen.block('apron',0,.93,.003,1,1,1,0x1f3a33);for(const s of [-1,1])pen.seg([s*.095,1.32,.135],[s*.07,1.475,.06],.02,0x1f3a33)}
+  for(const s of [-1,1]){
+   const raise=pen.range(.1,.4),wrist=raise+pen.range(.7,1.1),y=1.385-.28*Math.cos(raise),z=.28*Math.sin(raise);
+   pen.block('arm',s*.205,1.385,0,1,1,1,shirt,{pitch:-raise});pen.block('fore',s*.212,y,z,1,1,1,shirt,{pitch:-wrist});pen.block('hand',s*.212,y-.28*Math.cos(wrist),z+.28*Math.sin(wrist),1,1,1,skin,{pitch:-wrist});
+   pen.block('leg',s*.085,.9,0,1,1,1,0x1d2230);pen.block('shoe',s*.085,.045,.05,1,1,1,0x15171c);
+  }
+ }
+}
+
 export class Container extends Thing{static defaults={color:0x7c2f27};draw(pen){pen.block('ribbed',0,1.25,0,8.4,2.5,2.5,this.color,{detail:false});for(const k of [-1,1])pen.label('freight',2.6*k,1.7,k*1.262,2.1,1.4,{ry:k>0?0:Math.PI})}}
 
 // ——— Roof parts.

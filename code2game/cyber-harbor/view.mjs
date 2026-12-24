@@ -114,7 +114,7 @@ ${DEPTH}${NEON}
  // Oblique near plane at street level: no clipping planes, so materials need no second program.
  const eye=new THREE.PerspectiveCamera(), look=new THREE.Vector3(), plane=new THREE.Plane(), clip=new THREE.Vector4(), corner=new THREE.Vector4();
  function reflect(){
-  U.uRefOn.value=0;
+  U.uRefOn.value=U.uOpen.value=0;
   if(Math.abs(cam.position.x)<120||cam.position.y<=STREET||cam.position.y>60)return;
   cam.getWorldDirection(look);
   eye.position.copy(cam.position);eye.position.y=2*STREET-cam.position.y;look.y*=-1;eye.up.set(0,1,0);eye.lookAt(look.add(eye.position));eye.updateMatrixWorld();
@@ -133,6 +133,7 @@ ${DEPTH}${NEON}
   U.uRefOn.value=1;
  }
  function present(){
+  U.uOpen.value=world.reach;
   const lens=cam.projectionMatrix.elements, x=lens[8], y=lens[9], [history,settled]=turn%2?past:[past[1],past[0]];
   inverse.value.copy(cam.projectionMatrixInverse);now.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   turn++;lens[8]+=halton(turn%8+1,2)*2/hdr.width;lens[9]+=halton(turn%8+1,3)*2/hdr.height;

@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile,readdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs','props.mjs','kit.mjs','objects.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
+const FILES=['index.html','scene.mjs','play.mjs','city.mjs','life.mjs','view.mjs','surface.mjs','props.mjs','kit.mjs','objects.mjs','interior.mjs','body.mjs',...(await readdir(new URL('textures/',import.meta.url))).map(name=>'textures/'+name)], gpu=!!process.env.HARBOR_CHROME;
 const server=createServer(async(request,response)=>{
  const name=new URL(request.url,'http://localhost').pathname.slice(1)||'index.html';
  if(!FILES.includes(name)){response.writeHead(name==='favicon.ico'?204:404).end();return}
@@ -33,7 +33,9 @@ try{
  await page.keyboard.down('w');await page.waitForTimeout(1500);await page.keyboard.up('w');
  assert((await at()).z<8.7,'Walked through a building');
  await page.keyboard.press('t');await page.waitForFunction(()=>harbor.world.U.uWet.value<.6);await page.keyboard.press('t');
- await page.keyboard.press('n');await page.waitForFunction(()=>harbor.state.sunlight===1);await page.keyboard.press('n');await page.waitForFunction(()=>harbor.state.sunlight===0);
+ for(const end of [1,0]){ // Skip most of the fade: a software renderer needs seconds for each of its frames.
+  await page.keyboard.press('n');await page.evaluate(end=>{harbor.state.sunlight=Math.abs(end-.03)},end);await page.waitForFunction(end=>harbor.state.sunlight===end,end);
+ }
  await page.keyboard.press('r');assert.deepEqual(await at(),from,'Restart did not return to the start');
  await page.setViewportSize({width:400,height:240});await page.waitForFunction(()=>Math.abs(harbor.canvas.width/harbor.canvas.height-400/240)<.02);
  if(gpu)await page.setViewportSize({width:1280,height:720});

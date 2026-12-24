@@ -1,6 +1,8 @@
 // Draws the objects of objects.mjs: shared materials, instanced batches, sign lettering, facade shader and the baked neon light.
 import * as THREE from 'three';
 import {SURFACE} from './surface.mjs';
+import {FURNITURE,interior,CEILING,REACH,PLAIN,BARE,PRINT,CLOTH,SKIN} from './interior.mjs';
+import {FACE,FABRIC} from './body.mjs';
 import {PROPS,WINDOWS} from './props.mjs';
 
 export const STREET=9.28, WALK=9.42, DETAIL=5, GROUND=4.2, STOREY=3.4;
@@ -20,8 +22,8 @@ vec3 neon(vec3 p){vec3 q=(vec3(abs(p.x),p.yz)-vec3(${VOL.min}))/vec3(${VOL.size}
  return any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))?vec3(0.):texture(uVol,q).rgb*uNeon;}`;
 
 // With mirrored:true everything is drawn twice, at x and -x; one light volume serves both halves.
-export function kit({scene,skins,mirrored=false}){
- const U={...skins,uLook:{value:null},uVol:{value:null},uTime:{value:0},uWet:{value:1},uFall:{value:1},uNeon:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
+export function kit({scene,skins,mirrored=false,reach=REACH}){
+ const U={...skins,uLook:{value:null},uVol:{value:null},uTime:{value:0},uWet:{value:1},uFall:{value:1},uOpen:{value:0},uNeon:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
  const lights=[], obstacles=[], lamps=[], chunks=[], things=[], root=new THREE.Group();
  scene.add(root);
 
@@ -77,6 +79,14 @@ export function kit({scene,skins,mirrored=false}){
  for(const [name,geometry] of Object.entries(PROPS))KINDS[name]=[geometry,modelled];
  WINDOWS.forEach(({geometry},i)=>KINDS['window'+i]=[geometry,modelled]);
 
+ // Furniture works anywhere: a room lights it from its ceiling, outdoors it takes the street light.
+ const inside=interior(U,NOISE), local={vertex:'varying vec3 vL;',begin:'vL=position;',header:'varying vec3 vL;'};
+ const dressed={[SKIN]:lit({roughness:.5},{...local,color:`{${FACE}}`}),[CLOTH]:lit({roughness:.8,side:THREE.DoubleSide},{...local,color:`{${FABRIC}}`})};
+ for(const [name,[geometry,surface]] of Object.entries(FURNITURE))KINDS[name]=[geometry,dressed[surface]??modelled,surface];
+ // Shop glass only adds its reflections to the room behind it.
+ KINDS.glass=[new THREE.PlaneGeometry(),lit({color:0x0b1014,roughness:.05,transparent:true,opacity:.1,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor},
+  {header:'uniform float uOpen;',end:'{float open=smoothstep(uOpen,uOpen-5.,distance(vP,cameraPosition));outgoingLight*=open;diffuseColor.a*=open;}'})];
+
  // Printed labels: paper, enamel and paint that take the same light and shadow as the surface below.
  {
   const page=document.createElement('canvas');page.width=2048;page.height=1024;
@@ -102,13 +112,14 @@ export function kit({scene,skins,mirrored=false}){
    freight:[1600,256,384,256,()=>{c.clearRect(0,0,384,256);text('KANAMI',192,62,88,'#e9e6dc',370,900);text('HRBU 214 706 5',192,142,44,'#e9e6dc',360);small(40,190,240,4,'#e9e6dc')}],
    tag:[704,384,384,256,()=>{c.lineJoin='round';c.lineWidth=20;c.strokeStyle='#14161c';c.font=`italic 900 120px ${SANS}`;c.save();c.translate(192,128);c.rotate(-.1);c.strokeText('波Kaze',0,0,350);c.fillStyle='#56c8d8';c.fillText('波Kaze',0,0,350);c.restore()}],
   };
+  LABELS.menu=[256,512,96,512,()=>{fill('#ece2c8',0,0,96,512);down(['焼き鳥','冷や奴','生ビール'][0],48,60,64,'#1c1512');text('三五〇円',48,470,20,'#a3231c')}];LABELS.special=[352,512,96,512,()=>{fill('#e7d9b4',0,0,96,512);down('生ビール',48,60,64,'#a3231c');text('五〇〇円',48,470,20,'#1c1512')}];LABELS.dish=[448,512,96,512,()=>{fill('#ece2c8',0,0,96,512);down('冷や奴',48,60,64,'#1c1512');text('二八〇円',48,470,20,'#a3231c')}];
   c.textAlign='center';c.textBaseline='middle';
   const map=new THREE.CanvasTexture(page);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;
   const printed=lit({roughness:.62,map,alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1},{color:'{float age=fbm(vP.xy*2.1+vP.z*1.7);diffuseColor.rgb*=.72+.42*age;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33)))*vec3(.95,.85,.7),.5*smoothstep(.5,.75,age));}'});
   for(const [name,[x,y,w,h,paint]] of Object.entries(LABELS)){
    c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.translate(x,y);paint();c.restore();
    const plane=new THREE.PlaneGeometry(),uv=plane.attributes.uv;for(let i=0;i<4;i++)uv.setXY(i,(x+uv.getX(i)*w)/2048,1-(y+(1-uv.getY(i))*h)/1024);
-   KINDS['label.'+name]=[plane,printed];
+   KINDS['label.'+name]=[plane,printed,PRINT,map];
   }
  }
 
@@ -173,16 +184,17 @@ export function kit({scene,skins,mirrored=false}){
     diffuseColor.rgb*=(.72+.28*sin(vQuad.y*420.))*(1.+.7*smoothstep(.94,1.,sweep));}
    diffuseColor.rgb*=vData.y*flick*(.3+.7*uNeon);`);
  };
- const shellMat=lit({roughness:.75},{
+ // The ground floor is a mesh of its own: only its glass can open, so the walls above keep the early depth test.
+ const [groundMat,shellMat]=[true,false].map(ground=>lit({roughness:.75},{
   vertex:'attribute vec4 aSize;attribute vec4 aLook;varying vec4 vSize,vLook;varying vec3 vL,vFace,vEye,vOut;',
-  begin:`vSize=aSize;vL=position*aSize.xyz;vFace=normal;vLook=aLook;
+  begin:`float cut=4.2/aSize.y;transformed.y=${ground?'position.y*cut':'mix(cut,1.,position.y)'};vSize=aSize;vL=transformed*aSize.xyz;vFace=normal;vLook=aLook;
    {mat3 turn=mat3(normalize(instanceMatrix[0].xyz),normalize(instanceMatrix[1].xyz),normalize(instanceMatrix[2].xyz));
-    vEye=((modelMatrix*instanceMatrix*vec4(position,1.)).xyz-cameraPosition)*turn;vOut=turn*normal;}`,
-  header:`varying vec4 vSize,vLook;varying vec3 vL,vFace,vEye,vOut;uniform sampler2D uLook;
+    vEye=((modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz-cameraPosition)*turn;vOut=turn*normal;}`,
+  header:`varying vec4 vSize,vLook;varying vec3 vL,vFace,vEye,vOut;uniform sampler2D uLook;uniform float uOpen;
    vec3 lampHue(float k){return k<.5?vec3(1.,.68,.38):k<.72?vec3(1.,.88,.7):k<.93?vec3(.62,.84,1.):vec3(1.,.3,.68);}`,
   color:`vec3 fGlow=vec3(0.),fBend=vec3(0.);float fRough=.8,fBump=0.;
   if(vFace.y<.5){
-   bool alongZ=abs(vFace.x)>.5,shop=vL.y<4.2;
+   bool alongZ=abs(vFace.x)>.5,shop=${ground};
    float len=alongZ?vSize.z:vSize.x,u=(alongZ?vL.z:vL.x)+len*.5,faceId=dot(vFace,vec3(1.,0.,2.))+3.,style=floor(vLook.y+.5);
    int side=(vFace.z>.5?0:vFace.z<-.5?1:vFace.x>.5?2:3)*16,home=int(vLook.x+.5),wall=int(texelFetch(uLook,ivec2(side+15,home),0).r*255.+.5);
    float fh=shop?4.2:3.4,row=shop?0.:1.+floor((vL.y-4.2)/3.4),y=shop?vL.y:mod(vL.y-4.2,3.4);
@@ -216,9 +228,10 @@ export function kit({scene,skins,mirrored=false}){
      vec2 edge=min(r-lo,hi-r);float mid=abs(r.x-pw*.5);
      if(min(edge.x,edge.y)<.055||(style>0.&&mid<.03)){diffuseColor.rgb=vec3(.05,.055,.065);fRough=.35;fBump=.02*smoothstep(0.,.02,min(edge.x,edge.y));}
      else{
+      ${ground?'if(shop&&(stock.g&32)>0&&hash(gl_FragCoord.xy+floor(fract(uTime)*61.))<smoothstep(uOpen,uOpen-5.,distance(vP,cameraPosition)))discard;':''} // Near the eye the real room shows through.
       vec2 id=vec2(col+faceId*31.,row)+floor(vSize.w*977.);
-      float h=hash(id),h2=hash(id+71.),on=shop?float((stock.g&16)>0):step(h,vLook.z);
-      vec3 room=vec3(pw,fh,shop?5.5:3.6),pos=vec3(r,0.),t3=(step(0.,D)*room-pos)/(D+sign(D)*1e-4),hue=shop?mix(lampHue(h2*.9),vec3(1.),.35):lampHue(h2);
+      float h=hash(id),h2=shop?float(stock.a)/255.:hash(id+71.),on=shop?float((stock.g&16)>0):step(h,vLook.z);
+      vec3 room=vec3(pw,fh,shop?float(stock.b)/20.:3.6),pos=vec3(r,0.),t3=(step(0.,D)*room-pos)/(D+sign(D)*1e-4),hue=shop?mix(lampHue(h2*.9),vec3(1.),.35):lampHue(h2);
       float t=min(t3.x,min(t3.y,t3.z));vec3 hit=pos+D*t;
       float depth=hit.z/room.z,lampStrip=step(abs(fract(hit.x/room.x*2.)-.5),.16)*step(abs(fract(depth*2.)-.5),.36);
       vec3 inside=t==t3.y?(D.y>0.?vec3(.3)+lampStrip*3.4:vec3(.2,.16,.13)*(.8+.2*step(.5,fract(floor(hit.x*2.)*.5+floor(hit.z*2.)*.5)))):vec3(.34);
@@ -276,18 +289,24 @@ export function kit({scene,skins,mirrored=false}){
     }
    }
   }else{diffuseColor.rgb*=.55;fRough=.5;}`,
-  rough:'roughnessFactor=fRough;',normal:'normal=relief(normalize(normal+(viewMatrix*vec4(fBend,0.)).xyz),-vViewPosition,fBump);',emissive:'totalEmissiveRadiance+=fGlow*(.35+.65*uNeon);',
- });
+  rough:'roughnessFactor=fRough;',normal:'normal=relief(normalize(normal+(viewMatrix*vec4(fBend,0.)).xyz),-vViewPosition,fBump);',emissive:'totalEmissiveRadiance+=fGlow*(.7+.3*uNeon);',
+ }));
 
  // The pen draws in the frame of the current object. Mirroring conjugates the matrix, so lettering stays readable.
  const F=new THREE.Matrix4(), L=new THREE.Matrix4(), M=new THREE.Matrix4(), Q=new THREE.Quaternion(), E=new THREE.Euler(), A=new THREE.Vector3(), B=new THREE.Vector3(), ONE=new THREE.Vector3(1,1,1), UP=new THREE.Vector3(0,1,0);
- let bins, signs, shells, flip=false;
+ let bins, pools=new Map(), signs, shells, rooms, sets, set=null, room=null, flip=false;
  const settle=()=>{M.multiplyMatrices(F,L);if(flip)for(const i of [1,2,4,8,12])M.elements[i]*=-1;return M};
  const add=(kind,color,detail=true)=>{
   settle();
+  if(!KINDS[kind])throw Error('Unknown shape '+kind);
+  const item=[M.clone(),new THREE.Color(...(Array.isArray(color)?color:[color]))];
+  if(set){
+   const indoors=room!==null&&!KINDS[kind][1].isMeshBasicMaterial;if(indoors)item[0].elements[3]=room;
+   set.items.push([kind+(indoors?'|in':''),item]);return;
+  }
   const key=[kind,Math.floor(M.elements[12]/45),Math.floor((M.elements[14]+100)/67),detail].join('|');
   if(!bins.has(key))bins.set(key,{kind,detail,items:[]});
-  bins.get(key).items.push([M.clone(),new THREE.Color(...(Array.isArray(color)?color:[color]))]);
+  bins.get(key).items.push(item);
  };
  const spot=(x,y,z)=>{L.makeTranslation(x,y,z);const e=settle().elements;return [e[12],e[13],e[14]]};
  // Leaf fans: thin curved blades around a stem, shared by planters and street trees.
@@ -309,10 +328,17 @@ export function kit({scene,skins,mirrored=false}){
   block(kind,x,y,z,w,h,d,color,{ry=0,rz=0,pitch=0,detail=true}={}){L.compose(A.set(x,y,z),Q.setFromEuler(E.set(pitch,ry,rz)),B.set(w,h,d));add(kind,color,detail)},
   seg(a,b,r,color){A.set(...a);B.set(...b);const length=A.distanceTo(B);L.compose(A.clone().add(B).multiplyScalar(.5),Q.setFromUnitVectors(UP,B.clone().sub(A).normalize()),new THREE.Vector3(r,length,r));add('tube',color)},
   wire(a,b,sag,r=.025){const at=t=>a.map((v,i)=>v+(b[i]-v)*t-(i===1?sag*4*t*(1-t):0));for(let i=0;i<8;i++)pen.seg(at(i/8),at((i+1)/8),r,0x0b0d12)},
-  light(x,y,z,color,power,radius=11){if(!flip)lights.push([...spot(x,y,z),...color.map(c=>c*power*1.7),radius])},
-  lamp(x,y,z){lamps.push(spot(x,y,z))}, // A place for one of the shadow-casting spots.
+  // Everything drawn by body stands in one room: x across, z from the glass inwards (negative), y from the floor.
+  room(x,width,depth,hue,on,body){
+   const [px,py,pz]=spot(x,0,0),e=M.elements;room=rooms.length/12;
+   rooms.push(px,py,pz,Math.atan2(e[8],e[10]),...hue.map(c=>c*on),width,depth,0,0,0);
+   pen.nearby(x,-depth/2,()=>pen.at(x,0,0,0,body));room=null;
+  },
+  nearby(x,z,body){set={at:new THREE.Vector3(...spot(x,2,z)),items:[]};sets.push(set);body();set=null}, // Drawn only while the eye is close and looking this way.
+  light(x,y,z,color,power,radius=11){if(room===null&&!flip)lights.push([...spot(x,y,z),...color.map(c=>c*power*1.7),radius])},
+  lamp(x,y,z){if(room===null)lamps.push(spot(x,y,z))}, // A place for one of the shadow-casting spots.
   label(name,x,y,z,w,h,options){pen.block('label.'+name,x,y,z,w,h,1,0xffffff,options)},
-  solid(w,d,x=0,z=0){const [px,,pz]=spot(x,0,z),e=M.elements;obstacles.push([px,pz,w/2,d/2,e[0],e[2]])},
+  solid(w,d,x=0,z=0){if(room!==null)return;const [px,,pz]=spot(x,0,z),e=M.elements;obstacles.push([px,pz,w/2,d/2,e[0],e[2]])},
   sign(kind,text,x,y,z,w,h,{color,neon=false,ry=0,power=1,screen=0,glow=1}){
    const uv=cell(kind,text,color,neon);L.compose(A.set(x,y,z),Q.setFromEuler(E.set(0,ry,0)),B.set(w,h,1));
    signs.push({matrix:settle().clone(),uv,data:[pen.rnd(),power,screen]});
@@ -328,7 +354,7 @@ export function kit({scene,skins,mirrored=false}){
     for(let i=0;i<Math.min(n,15);i++){
      const shop=side.shopAt(i);if(!shop)continue;
      const goods=GOODS.indexOf(shop.goods);if(goods<0)throw Error(`Unknown goods "${shop.goods}"; use ${GOODS.join(', ')}`);
-     row.set([goods,1+2*shop.counter+4*shop.clerk+8*shop.lamps+16*shop.lit],(face*16+(backwards?n-1-i:i))*4);
+     row.set([goods,1+2*shop.counter+4*shop.clerk+8*shop.lamps+16*shop.lit+32*(!side.blind&&!house.distant),Math.round(side.roomDepth*20),Math.round(side.tone(i)*255)],(face*16+(backwards?n-1-i:i))*4);
     }
    });
    L.makeScale(w,h,d);shells.push({matrix:settle().clone(),size:[w,h,d,pen.rnd()],look:[shells.length,look<0?4:look,house.lit,house.dirt],row,color:new THREE.Color(house.color)});
@@ -340,9 +366,19 @@ export function kit({scene,skins,mirrored=false}){
  // Redraws every object after an edit. Materials stay, so nothing is recompiled.
  function rebuild(){
   for(const mesh of root.children){mesh.dispose();if(mesh.userData.own)mesh.geometry.dispose()}
-  root.clear();bins=new Map();signs=[];shells=[];
+  root.clear();bins=new Map();signs=[];shells=[];rooms=[];sets=[];pools.clear();
   for(const list of [lights,obstacles,lamps,chunks])list.length=0;
   for(flip of mirrored?[false,true]:[false])for(const thing of things){F.makeTranslation(0,WALK,0);pen.draw(thing)}
+  U.uRooms.value?.dispose();U.uRooms.value=new THREE.DataTexture(new Float32Array(rooms.length?rooms:12),3,Math.max(1,rooms.length/12),THREE.RGBAFormat,THREE.FloatType);U.uRooms.value.needsUpdate=true;
+  const totals=new Map();for(const {items} of sets)for(const [key] of items)totals.set(key,(totals.get(key)??0)+1);
+  for(const [key,total] of totals){ // One mesh per shape, refilled every frame from the rooms in view.
+   const [kind,indoors]=key.split('|'),[geometry,street,surface=PLAIN,map]=KINDS[kind];
+   const mesh=new THREE.InstancedMesh(geometry,indoors?inside(geometry.attributes.color||surface!==PLAIN?surface:BARE,map):street,total);
+   mesh.setColorAt(0,new THREE.Color());mesh.count=0;mesh.frustumCulled=false;mesh.layers.set(DETAIL);
+   for(const a of [mesh.instanceMatrix,mesh.instanceColor])a.setUsage(THREE.DynamicDrawUsage);
+   pools.set(key,mesh);root.add(mesh);
+  }
+  for(const s of sets)s.items=s.items.map(([key,item])=>[pools.get(key),...item]);
   for(const {kind,detail,items} of bins.values()){
    const [geometry,material]=KINDS[kind], mesh=new THREE.InstancedMesh(geometry,material,items.length);
    tint(mesh,items);mesh.computeBoundingSphere();
@@ -355,8 +391,10 @@ export function kit({scene,skins,mirrored=false}){
    geometry.setAttribute('aSize',attribute(shells.flatMap(s=>s.size),4));geometry.setAttribute('aLook',attribute(shells.flatMap(s=>s.look),4));
    shells.forEach((s,i)=>rows.set(s.row,i*256));
    U.uLook.value?.dispose();U.uLook.value=new THREE.DataTexture(rows,64,shells.length);U.uLook.value.needsUpdate=true;
-   const mesh=new THREE.InstancedMesh(geometry,shellMat,shells.length);
-   tint(mesh,shells.map(s=>[s.matrix,s.color]));mesh.userData.own=true;mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true;root.add(mesh);
+   for(const material of [groundMat,shellMat]){
+    const mesh=new THREE.InstancedMesh(geometry,material,shells.length);
+    tint(mesh,shells.map(s=>[s.matrix,s.color]));mesh.userData.own=true;mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true;root.add(mesh);
+   }
   }
   if(signs.length){
    const geometry=new THREE.PlaneGeometry();
@@ -378,7 +416,7 @@ export function kit({scene,skins,mirrored=false}){
   U.uVol.value?.dispose();U.uVol.value=volume;
  }
  const world={
-  U,lit,KINDS,tint,lamps,chunks,things,root,rebuild,ground:[],
+  U,lit,reach,KINDS,tint,lamps,chunks,things,root,rebuild,ground:[],
   add(...list){things.push(...list);return list.length>1?list:list[0]},
   remove(thing){const i=things.indexOf(thing);if(i>=0)things.splice(i,1)},
   blocked:(x,z)=>obstacles.some(([a,b,w,d,c,s])=>{const dx=x-a,dz=z-b;return Math.abs(dx*c+dz*s)<w&&Math.abs(dz*c-dx*s)<d}),
@@ -423,7 +461,20 @@ export function kit({scene,skins,mirrored=false}){
  });
  let odd=false;
  const eye=new THREE.Vector3(), sphere=new THREE.Sphere();
- function update(time,position){
+ const frustum=new THREE.Frustum(), project=new THREE.Matrix4();
+ function furnish(cam){
+  for(const mesh of pools.values())mesh.count=0;
+  if(cam)frustum.setFromProjectionMatrix(project.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+  for(const {at,items} of sets){
+   if(at.distanceTo(eye)>reach+4||cam&&!frustum.intersectsSphere(sphere.set(at,4.2)))continue;
+   for(const [mesh,matrix,color] of items){matrix.toArray(mesh.instanceMatrix.array,mesh.count*16);color.toArray(mesh.instanceColor.array,mesh.count++*3)}
+  }
+  for(const mesh of pools.values()){
+   if(!(mesh.visible=mesh.count>0))continue;
+   for(const a of [mesh.instanceMatrix,mesh.instanceColor]){a.clearUpdateRanges();a.addUpdateRange(0,mesh.count*a.itemSize);a.needsUpdate=true}
+  }
+ }
+ function update(time,position,cam){
   U.uTime.value=time;eye.copy(position);sky.position.copy(eye);aim();odd=!odd;sun.shadow.needsUpdate=!odd||!time; // Sun and lamps redraw their shadows on alternate frames.
   const sorted=lamps.map(l=>[Math.hypot(l[0]-eye.x,l[2]-eye.z),l]).sort((a,b)=>a[0]-b[0]),edge=Math.min(60,sorted[4]?.[0]??60);
   spots.forEach((s,i)=>{
@@ -431,6 +482,7 @@ export function kit({scene,skins,mirrored=false}){
    const [d,[x,y,z]]=sorted[i];
    s.position.set(x,y,z);s.target.position.set(x,STREET,z);s.intensity=150*now.lamp*Math.min(1,Math.max(0,(edge-d)/6));s.shadow.needsUpdate=s.intensity>0&&(odd||!time); // Never hide a light: a new light count recompiles every material.
   });
+  furnish(cam);
   for(const mesh of chunks){sphere.copy(mesh.boundingSphere);mesh.visible=sphere.distanceToPoint(eye)<mesh.userData.reach}
  }
  return world;

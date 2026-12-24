@@ -4,14 +4,14 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const GREY=0x8f9699, DARK=0x23272d, STEEL=0xb4babd, WHITE=0xffffff; // White takes the instance colour.
-const merge=parts=>mergeGeometries(parts.map(([geometry,x,y,z,color=WHITE,rx=0,ry=0,rz=0])=>{
+export const merge=parts=>mergeGeometries(parts.map(([geometry,x,y,z,color=WHITE,rx=0,ry=0,rz=0])=>{
  const g=(geometry.index?geometry.toNonIndexed():geometry.clone()).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx,ry,rz)).setPosition(x,y,z)), c=new THREE.Color(color);
  g.setAttribute('color',new THREE.Float32BufferAttribute(Array.from({length:g.attributes.position.count},()=>c.toArray()).flat(),3));
  return g;
 }));
-const box=(w,h,d,r=0)=>r?new RoundedBoxGeometry(w,h,d,1,r):new THREE.BoxGeometry(w,h,d), rod=(r,l,n=6)=>new THREE.CylinderGeometry(r,r,l,n), hoop=(R,r,arc=Math.PI*2,n=18)=>new THREE.TorusGeometry(R,r,n<18?3:4,n,arc);
-const times=(n,f)=>Array.from({length:n},(_,i)=>f(i)).flat();
-const one=part=>[part];
+export const box=(w,h,d,r=0)=>r?new RoundedBoxGeometry(w,h,d,1,r):new THREE.BoxGeometry(w,h,d), rod=(r,l,n=6)=>new THREE.CylinderGeometry(r,r,l,n), hoop=(R,r,arc=Math.PI*2,n=18)=>new THREE.TorusGeometry(R,r,n<18?3:4,n,arc);
+export const times=(n,f)=>Array.from({length:n},(_,i)=>f(i)).flat();
+export const one=part=>[part];
 
 // Surround, sash and sill for an opening of w×h; the opening is centred on the origin.
 const frame=(w,h,{bar,out,sill=0,mullions=[],transoms=[]})=>merge([

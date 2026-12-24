@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {STREET,DETAIL,NEON} from './kit.mjs';
 import {groundY,roadY} from './city.mjs';
+import {FACE,FABRIC,loft,torso,tails,sculpt,head,hairOf,limb,hand} from './body.mjs';
 
 export function life({scene,cam,world}){
  const {lit,U}=world, CARS=36, PEOPLE=84, RAIN=9000;
@@ -17,12 +18,6 @@ export function life({scene,cam,world}){
  const place=(mesh,i,x,y,z,sx=1,sy=1,sz=1,rx=0,rz=0)=>mesh.setMatrixAt(i,M.multiplyMatrices(base,joint.compose(pos.set(x,y,z),q.setFromEuler(euler.set(rx,0,rz)),size.set(sx,sy,sz))));
 
  const local={vertex:'varying vec3 vL;',begin:'vL=position;',header:'varying vec3 vL;'};
- // Surface through rings of points; every ring runs the same way, so normals come out smooth.
- const loft=(rings,closed)=>{
-  const n=rings[0].length,index=[],g=new THREE.BufferGeometry();
-  for(let i=0;i<rings.length-1;i++)for(let k=0;k<(closed?n:n-1);k++){const a=i*n+k,b=i*n+(k+1)%n;index.push(a,b,a+n,b,b+n,a+n)}
-  g.setAttribute('position',new THREE.Float32BufferAttribute(rings.flat(2),3));g.setIndex(index);g.computeVertexNormals();return g;
- };
  const curve=points=>x=>{ // Monotone cubic through [x,y] pairs.
   let i=0;while(i<points.length-2&&x>points[i+1][0])i++;
   const slope=k=>k<1||k>points.length-2?0:((a,b)=>a*b<=0?0:2*a*b/(a+b))((points[k][1]-points[k-1][1])/(points[k][0]-points[k-1][0]),(points[k+1][1]-points[k][1])/(points[k+1][0]-points[k][0]));
@@ -77,47 +72,26 @@ export function life({scene,cam,world}){
  const beams=pool(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(.5,0,0),beamMat,CARS,null,false);
 
  // People: lofted jackets, sculpted heads and rounded limbs.
- const fabric='float fold=noise(vL.xy*vec2(9.,15.)+vL.z*8.)*.6+noise(vL.zy*vec2(22.,31.))*.4,weave=noise(vP.xy*420.+vP.z*300.)*(1.-smoothstep(.001,.004,fwidth(vP.y)));diffuseColor.rgb*=(.72+.5*fold)*(.85+.3*weave);';
  const FOLD='normal=relief(normal,-vViewPosition,fold*.016+weave*.0006);';
- const cloth=lit({roughness:.85},{...local,color:fabric,normal:FOLD});
- const jacket=lit({roughness:.7},{...local,color:fabric+`float w=fwidth(vL.x)+fwidth(vL.y)+.001,line=vL.z>0.?1.-smoothstep(.003,.003+w,abs(vL.x)):0.,pocket=vL.z>0.?(1.-smoothstep(.003,.003+w,abs(vL.y-.02-.3*abs(abs(vL.x)-.1))))*step(.06,abs(vL.x))*step(abs(vL.x),.14):0.;
+ const cloth=lit({roughness:.85},{...local,color:FABRIC,normal:FOLD});
+ const jacket=lit({roughness:.7},{...local,color:FABRIC+`float w=fwidth(vL.x)+fwidth(vL.y)+.001,line=vL.z>0.?1.-smoothstep(.003,.003+w,abs(vL.x)):0.,pocket=vL.z>0.?(1.-smoothstep(.003,.003+w,abs(vL.y-.02-.3*abs(abs(vL.x)-.1))))*step(.06,abs(vL.x))*step(abs(vL.x),.14):0.;
   diffuseColor.rgb*=1.-.75*max(pocket,1.-smoothstep(.004,.004+w,abs(vL.y+.17)));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.45),line*.7*step(.35,fract(vL.y*60.)));
   if(vL.y>.545)diffuseColor.rgb*=.6;fold+=-.3*pocket+.2*line;`,normal:FOLD});
- const flesh=lit({roughness:.5},{...local,color:`float z=step(0.,vL.z),ex=abs(vL.x),w=fwidth(vL.x)+fwidth(vL.y)+.0004;vec3 skinC=diffuseColor.rgb;
-  vec2 e=vec2(ex-.031,vL.y-.012);float lid=1.-smoothstep(1.-w*60.,1.+w*60.,length(e/vec2(.0155,.0058))),iris=1.-smoothstep(.0055-w,.0055+w,length(e)),brow=(1.-smoothstep(.0035,.0035+w,abs(e.y-.022+.25*abs(e.x+.004))))*step(abs(e.x),.02);
-  float lips=1.-smoothstep(1.-w*40.,1.+w*40.,length(vec2(vL.x,vL.y+.058)/vec2(.021,.0068))),slit=(1.-smoothstep(.0008,.0008+w,abs(vL.y+.058)))*step(ex,.02);
-  diffuseColor.rgb*=.9+.2*noise(vL.xy*60.);diffuseColor.rgb=mix(diffuseColor.rgb,skinC*vec3(1.03,.8,.75),z*.35*exp(-dot(vec2(ex-.042,vL.y+.022),vec2(ex-.042,vL.y+.022))*2200.));
-  diffuseColor.rgb*=1.-z*.35*exp(-dot(e,e)*2600.);diffuseColor.rgb=mix(diffuseColor.rgb,skinC*vec3(.78,.42,.4),lips*z);diffuseColor.rgb*=1.-.7*slit*z;
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.34,.32),lid*z);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.018,.012),max(iris*lid,brow*.85)*z);`,
+ const flesh=lit({roughness:.5},{...local,color:FACE,
   rough:'roughnessFactor=mix(roughnessFactor,.12,lid*z);'});
  const locks=lit({roughness:.45},{...local,color:'float strand=noise(vec2(atan(vL.x,vL.z)*34.,vL.y*3.))*.7+noise(vec2(atan(vL.x,vL.z)*90.,vL.y*5.))*.3;diffuseColor.rgb*=.65+.7*strand;',normal:'normal=relief(normal,-vViewPosition,strand*.002);'});
  const canopy=lit({roughness:.25,side:THREE.DoubleSide},{...local,color:'float rib=abs(fract(atan(vL.z,vL.x)*1.27324)-.5);diffuseColor.rgb*=.75+.5*smoothstep(.0,.12,.5-rib);'}), dark=lit({color:0x15171c,roughness:.6});
  const COATS=[0x2b3344,0x6a5a48,0x1b1d22,0x7a2632,0x44543f,0x8d8a80,0x2f4c66], LEGS=[0x14161b,0x25304a,0x3a342e,0x1d1f24], twice=list=>list.flatMap(c=>[c,c]);
- const ring=([y,w,d,z=0])=>Array.from({length:22},(_,k)=>{const a=-Math.PI*2*k/22,c=Math.cos(a),s=Math.sin(a);return [w*Math.sign(c)*Math.abs(c)**.8,y,z+d*Math.sign(s)*Math.abs(s)**.8]});
- const torso=loft([[-.2,.165,.112],[-.19,.185,.128],[-.06,.182,.126],[.1,.168,.115],[.22,.178,.122,.004],[.34,.198,.132,.006],[.42,.205,.125],[.47,.19,.105,-.008],[.505,.135,.085,-.012],[.53,.085,.075,-.01],[.545,.078,.076],[.6,.074,.074,.004],[.602,.05,.05,.004]].map(ring),true);
- const tails=loft([[.02,.176,.12],[-.2,.195,.135],[-.45,.215,.15],[-.52,.22,.155],[-.52,.19,.13]].map(ring),true);
- const bump=(x,y,cx,cy,s)=>Math.exp(-((x-cx)**2+(y-cy)**2)/s);
- const sculpt=(segments,shape)=>{const g=new THREE.SphereGeometry(1,...segments),p=g.attributes.position;for(let i=0;i<p.count;i++)p.setXYZ(i,...shape(p.getX(i),p.getY(i),p.getZ(i)));g.computeVertexNormals();return g};
- const skull=(x,y,z)=>{
-  const low=Math.max(0,-y),jaw=1-.3*low**1.6,f=Math.max(0,z);
-  return [x*.078*jaw+Math.sign(x)*.013*bump(y,z,-.02,-.05,.035)*Math.min(1,Math.abs(x)*1.2),y*.116,z*(z>0?.092:.1)*(1-.12*low*Number(z<0))
-   +f*(.024*bump(x,y,0,-.18,.018)+.012*bump(x,y,0,0,.02)-.009*(bump(x,y,.4,.12,.03)+bump(x,y,-.4,.12,.03))+.008*bump(x,y,0,-.5,.05)+.01*bump(x,y,0,-.86,.06))];
- };
- const hairOf=(front,back)=>sculpt([26,20],(x,y,z)=>{
-  const line=back+(front-back)*THREE.MathUtils.smoothstep(z,-.25,.55),keep=THREE.MathUtils.smoothstep(y,line-.12,line+.04),[a,b,c]=skull(x,y,Math.min(z,.8)),k=.9+.24*keep;
-  return [a*k,y<0?b:b*(.97+.12*keep),(c-.004)*k];
- });
- const limb=(r0,r1,l)=>new THREE.LatheGeometry([...Array.from({length:5},(_,k)=>[r1*Math.sin(Math.PI/8*k),-l-r1*Math.cos(Math.PI/8*k)]),...Array.from({length:5},(_,k)=>[r0*Math.cos(Math.PI/8*k),r0*Math.sin(Math.PI/8*k)])].map(([a,b])=>new THREE.Vector2(Math.max(0,a),b)),12);
  const dome=new THREE.SphereGeometry(.62,32,6,0,Math.PI*2,0,1.05).scale(1,.62,1).translate(0,-.38,0);
  {const p=dome.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),r=Math.hypot(x,z),k=1-.1*(r/.55)**2*Math.sin(Math.atan2(z,x)*4)**2;p.setXYZ(i,x*k,p.getY(i)+.05*(1-k)*8*r,z*k)}dome.computeVertexNormals()}
  const HAIR=[0x0d0c0e,0x1e1613,0x3c2618,0x55303f,0x2a2a2e], SKIN=[0xe0b89f,0xc79a7e,0xeecbb4,0x94694f];
  const man={
-  coat:pool(torso,jacket,PEOPLE,COATS),tails:pool(tails,cloth,PEOPLE,COATS),head:pool(sculpt([30,24],skull),flesh,PEOPLE,SKIN),neck:pool(limb(.05,.054,.1),lit({roughness:.6}),PEOPLE,SKIN),
+  coat:pool(torso,jacket,PEOPLE,COATS),tails:pool(tails,cloth,PEOPLE,COATS),head:pool(head(),flesh,PEOPLE,SKIN),neck:pool(limb(.05,.054,.1),lit({roughness:.6}),PEOPLE,SKIN),
   hair:pool(hairOf(.42,-.35),locks,PEOPLE,HAIR),bob:pool(hairOf(.36,-1.05).scale(1.05,1.12,1.04),locks,PEOPLE,HAIR),
   thigh:pool(limb(.088,.064,.44),cloth,PEOPLE*2,twice(LEGS)),shin:pool(limb(.063,.05,.42),cloth,PEOPLE*2,twice(LEGS)),
   shoe:pool(sculpt([14,10],(x,y,z)=>[x*.046*(1-.15*Math.max(0,-z)),Math.max(-.035,y*(z>0?.045:.06)),z*.135]),dark,PEOPLE*2),
   arm:pool(limb(.06,.047,.28),cloth,PEOPLE*2,twice(COATS)),fore:pool(limb(.046,.038,.24),cloth,PEOPLE*2,twice(COATS)),
-  hand:pool(sculpt([12,10],(x,y,z)=>[x*.022,y*.055-.02,z*.036+.012*bump(y,z,.1,.9,.1)]),lit({roughness:.6}),PEOPLE*2,twice(SKIN)),
+  hand:pool(hand(),lit({roughness:.6}),PEOPLE*2,twice(SKIN)),
   pack:pool(new RoundedBoxGeometry(.3,.42,.15,3,.05),cloth,PEOPLE,[0x20242c,0x5a4632,0x3a4a3a]),
   umbrella:pool(dome,canopy,PEOPLE,[0x1a1d24,0xb8c4c8,0x99243a,0x1f5566,0x15171b,0xc6a23a]),stick:pool(new THREE.CylinderGeometry(.009,.009,.95,5),dark,PEOPLE),
  };

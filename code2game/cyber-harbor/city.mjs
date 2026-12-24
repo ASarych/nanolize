@@ -1,7 +1,7 @@
 // The harbor district: places objects from objects.mjs on a street grid. Both banks mirror one layout in x.
 import * as THREE from 'three';
 import {kit,lehmer,STREET,WALK} from './kit.mjs';
-import {House,Shop,Thing,Sign,BladeSign,Billboard,Awning,Canopy,Door,Shutter,Aircon,Balcony,Drainpipe,Duct,Meter,Label,Lanterns,Vending,Stack,Planter,MenuBoard,Bicycle,Bollard,GuardRail,
+import {House,Shop,Thing,Sign,BladeSign,Billboard,Awning,Canopy,Door,Shutter,Aircon,Balcony,Drainpipe,Duct,Meter,Label,Person,Lanterns,Vending,Stack,Planter,MenuBoard,Bicycle,Bollard,GuardRail,
  StreetLamp,PowerPole,Tree,TrafficLight,Container,WaterTank,Chiller,Antenna,RoofRoom,WINDOW_STYLES} from './objects.mjs';
 
 const FRONT=9, AVENUE=5.3;
@@ -83,7 +83,10 @@ export function city({scene,skins}){
   if(chance(.4))h.roof.add(new Antenna({x:width*.3}));
   if(distant)return;
   const shop=new Shop({goods:pick(['groceries','books','diner']),counter:true,clerk:true,lamps:true}), corner=gable?(gable>0)===(front>0)?h.right:h.left:null;
-  for(const side of h.sides){side.shop=shop;for(let i=0;i<side.bays;i++)if(chance(.06))side.bay(i).lit=false}
+  for(const side of h.sides){side.shop=shop;for(let i=0;i<side.bays;i++){const bay=side.bay(i);bay.lit=!chance(.06);bay.counter=bay.clerk=i===(side.bays>>1)||chance(.25);if(!bay.counter)bay.lamps=chance(.5);
+   if(chance(.3))bay.add(new Person({x:range(-.5,.5),z:range(-2,-1.7),turn:range(-1,1)+(bay.counter?Math.PI:0)})); // A customer.
+   if(chance(.3))bay.add(new Planter({x:pick([-1,1])*1.25,z:-.5}));
+  }}
   for(const side of [h.left,h.right])side.blind=side!==corner;
   if(corner){
    const height=Math.min(h.height-6,8);
