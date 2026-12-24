@@ -14,6 +14,7 @@ function replace(a,b){
 replace("import * as THREE from 'three'", "import * as THREE from 'three'\nimport {OrbitControls} from 'three/addons/controls/OrbitControls.js'");
 replace('window.initFilm=async(W,H)=>{','window.initFilm=async(W,H,interactive=false)=>{\n s=7');
 replace(' const NR=1400',` const obstacles=[];
+ let updateTraffic=()=>{};
  if(interactive){
   // Full-volume shoreline buildings and bridge approaches on both ends.
   let seed=91;
@@ -74,6 +75,34 @@ replace(' const NR=1400',` const obstacles=[];
    });
    mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);
   }
+  const actors=new THREE.Object3D(),parts=[
+   [0,.45,0,3.8,.7,1.65,0x34455c],[.2,1,0,1.9,.65,1.45,0x172238],
+   [1.91,.55,0,.08,.22,1.3,CY],[-1.91,.55,0,.08,.22,1.3,MG]
+  ],N=32;
+  const fleets=parts.map(p=>{
+   const m=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:p[6]}),N);
+   m.frustumCulled=false;scene.add(m);return m;
+  });
+  const people=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x71829a}),48);
+  const heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.19,8,6),new THREE.MeshBasicMaterial({color:0xbba18e}),48);
+  for(const m of [people,heads]){m.frustumCulled=false;scene.add(m)}
+  const put=(m,i,x,y,z,w,h,d,a=0)=>{
+   actors.position.set(x,y,z);actors.scale.set(w,h,d);actors.rotation.y=a;actors.updateMatrix();m.setMatrixAt(i,actors.matrix);
+  };
+  let elapsed=0,prev=performance.now();
+  updateTraffic=()=>{
+   const now=performance.now();elapsed+=Math.min(.1,(now-prev)/1000);prev=now;
+   for(let i=0;i<N;i++){
+    const sign=i%2?1:-1,x=((i*53+elapsed*(8+i%3))%800-400)*sign,z=sign*2.5;
+    parts.forEach(([a,b,c,w,h,d],j)=>put(fleets[j],i,x+a*sign,9.6+b,z+c*sign,w,h,d,sign<0?Math.PI:0));
+   }
+   for(let i=0;i<48;i++){
+    const side=i%2?1:-1,lane=Math.floor(i/2)%5,x=side*(218.5+lane*45),z=(i*29+elapsed*(1+i%3*.2))%320-160;
+    put(people,i,x,10.05,z,.42,1.3,.32);
+    put(heads,i,x,10.9,z,1,1,1);
+   }
+   for(const m of [...fleets,people,heads])m.instanceMatrix.needsUpdate=true;
+  };
   // Close the sky above the original cylindrical backdrop.
   const dome=new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.MeshBasicMaterial({color:BG,side:THREE.BackSide,fog:false}));
   scene.add(dome);
@@ -108,7 +137,7 @@ replace(' const NR=1400',` const obstacles=[];
   controls.maxPolarAngle=Math.PI/2-.015;controls.enableDamping=true;controls.update();
  }
  const NR=1400`);
-replace('cam.position.copy(p);cam.lookAt(l);mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)',`if(controls){if(walk)move();else controls.update();p.copy(cam.position);cam.getWorldDirection(l).add(p)}
+replace('cam.position.copy(p);cam.lookAt(l);mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)',`if(controls){updateTraffic();if(walk)move();else controls.update();p.copy(cam.position);cam.getWorldDirection(l).add(p)}
   else{cam.position.copy(p);cam.lookAt(l)}
   mir.position.set(p.x,-p.y,p.z);mir.lookAt(l.x,-l.y,l.z)`);
 replace('fade.material.opacity=max(1-t/.5,(t-11.4)/.6,0)','fade.material.opacity=interactive?0:max(1-t/.5,(t-11.4)/.6,0);if(interactive)caps.forEach(c=>c.material.opacity=0)');
