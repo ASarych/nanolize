@@ -69,8 +69,8 @@ const blade=cycle(['電脳酒場','ラーメン','カラオケ','夜間歯科','
 const board=cycle(['港湾ラーメン','NIGHT MARKET','居酒屋 潮風','薬 24H','古書と珈琲','電子部品','寿司 はまかぜ','HARBOR NOODLE','コインランドリー','串カツ 灯','BAR 波止場','スナック 霧','CYBER HARBOR','弁当 おかもち','修理 MODS','花屋 夜咲'],7,i=>({color:HUES[(i*3+1)%8],neon:i%2===1}));
 const poster=cycle(['港','雨','光','夜','波'],2,i=>({color:HUES[(i*2+1)%8]}));
 
-export function city({scene,skins}){
- const world=kit({scene,skins,mirrored:true}), rnd=lehmer(91), pick=a=>a[Math.floor(rnd()*a.length)], range=(a,b)=>a+rnd()*(b-a), chance=p=>rnd()<p;
+export function city({scene,skins,figures}){
+ const world=kit({scene,skins,figures,mirrored:true}), rnd=lehmer(91), pick=a=>a[Math.floor(rnd()*a.length)], range=(a,b)=>a+rnd()*(b-a), chance=p=>rnd()<p;
 
  // One house of the district: a default House with a random material, windows, stock and fittings.
  function house(x0,x1,z0,z1,floors,{front=1,gable=0,distant=false}={}){
@@ -84,7 +84,7 @@ export function city({scene,skins}){
   if(distant)return;
   const shop=new Shop({goods:pick(['groceries','books','diner']),counter:true,clerk:true,lamps:true}), corner=gable?(gable>0)===(front>0)?h.right:h.left:null;
   for(const side of h.sides){side.shop=shop;for(let i=0;i<side.bays;i++){const bay=side.bay(i);bay.lit=!chance(.06);bay.counter=bay.clerk=i===(side.bays>>1)||chance(.25);if(!bay.counter)bay.lamps=chance(.5);
-   if(chance(.3))bay.add(new Person({x:range(-.5,.5),z:range(-2,-1.7),turn:range(-1,1)+(bay.counter?Math.PI:0)})); // A customer.
+   if(chance(.3))bay.add(new Person({x:range(-.5,.5),z:range(-2,-1.7),turn:range(-1,1)+(bay.counter?Math.PI:0),busy:chance(.4)})); // A customer.
    if(chance(.3))bay.add(new Planter({x:pick([-1,1])*1.25,z:-.5}));
   }}
   for(const side of [h.left,h.right])side.blind=side!==corner;

@@ -1,9 +1,16 @@
 // Moving things: traffic, pedestrians with umbrellas, rain and steam.
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {STREET,DETAIL,NEON} from './kit.mjs';
+import {STREET,DETAIL,NEON,lehmer} from './kit.mjs';
 import {groundY,roadY} from './city.mjs';
-import {FACE,FABRIC,loft,torso,tails,sculpt,head,hairOf,limb,hand} from './body.mjs';
+import {dressUp} from './crowd.mjs';
+
+// Surface through rings of points; every ring runs the same way, so normals come out smooth.
+const loft=(rings,closed)=>{
+ const n=rings[0].length,index=[],g=new THREE.BufferGeometry();
+ for(let i=0;i<rings.length-1;i++)for(let k=0;k<(closed?n:n-1);k++){const a=i*n+k,b=i*n+(k+1)%n;index.push(a,b,a+n,b,b+n,a+n)}
+ g.setAttribute('position',new THREE.Float32BufferAttribute(rings.flat(2),3));g.setIndex(index);g.computeVertexNormals();return g;
+};
 
 export function life({scene,cam,world}){
  const {lit,U}=world, CARS=36, PEOPLE=84, RAIN=9000;
@@ -71,31 +78,16 @@ export function life({scene,cam,world}){
    gl_FragColor=vec4(vec3(1.,.86,.66)*a*.24,1.);}`});
  const beams=pool(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(.5,0,0),beamMat,CARS,null,false);
 
- // People: lofted jackets, sculpted heads and rounded limbs.
- const FOLD='normal=relief(normal,-vViewPosition,fold*.016+weave*.0006);';
- const cloth=lit({roughness:.85},{...local,color:FABRIC,normal:FOLD});
- const jacket=lit({roughness:.7},{...local,color:FABRIC+`float w=fwidth(vL.x)+fwidth(vL.y)+.001,line=vL.z>0.?1.-smoothstep(.003,.003+w,abs(vL.x)):0.,pocket=vL.z>0.?(1.-smoothstep(.003,.003+w,abs(vL.y-.02-.3*abs(abs(vL.x)-.1))))*step(.06,abs(vL.x))*step(abs(vL.x),.14):0.;
-  diffuseColor.rgb*=1.-.75*max(pocket,1.-smoothstep(.004,.004+w,abs(vL.y+.17)));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.45),line*.7*step(.35,fract(vL.y*60.)));
-  if(vL.y>.545)diffuseColor.rgb*=.6;fold+=-.3*pocket+.2*line;`,normal:FOLD});
- const flesh=lit({roughness:.5},{...local,color:FACE,
-  rough:'roughnessFactor=mix(roughnessFactor,.12,lid*z);'});
- const locks=lit({roughness:.45},{...local,color:'float strand=noise(vec2(atan(vL.x,vL.z)*34.,vL.y*3.))*.7+noise(vec2(atan(vL.x,vL.z)*90.,vL.y*5.))*.3;diffuseColor.rgb*=.65+.7*strand;',normal:'normal=relief(normal,-vViewPosition,strand*.002);'});
- const canopy=lit({roughness:.25,side:THREE.DoubleSide},{...local,color:'float rib=abs(fract(atan(vL.z,vL.x)*1.27324)-.5);diffuseColor.rgb*=.75+.5*smoothstep(.0,.12,.5-rib);'}), dark=lit({color:0x15171c,roughness:.6});
- const COATS=[0x2b3344,0x6a5a48,0x1b1d22,0x7a2632,0x44543f,0x8d8a80,0x2f4c66], LEGS=[0x14161b,0x25304a,0x3a342e,0x1d1f24], twice=list=>list.flatMap(c=>[c,c]);
+ // Pedestrians: crowd.mjs draws them, this file walks them.
+ const dark=lit({color:0x15171c,roughness:.6}),chance=lehmer(77),walkers=Array.from({length:PEOPLE},()=>dressUp(chance));
+ const canopy=lit({roughness:.25,side:THREE.DoubleSide},{...local,color:'float rib=abs(fract(atan(vL.z,vL.x)*1.27324)-.5);diffuseColor.rgb*=.75+.5*smoothstep(.0,.12,.5-rib);'});
  const dome=new THREE.SphereGeometry(.62,32,6,0,Math.PI*2,0,1.05).scale(1,.62,1).translate(0,-.38,0);
  {const p=dome.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),r=Math.hypot(x,z),k=1-.1*(r/.55)**2*Math.sin(Math.atan2(z,x)*4)**2;p.setXYZ(i,x*k,p.getY(i)+.05*(1-k)*8*r,z*k)}dome.computeVertexNormals()}
- const HAIR=[0x0d0c0e,0x1e1613,0x3c2618,0x55303f,0x2a2a2e], SKIN=[0xe0b89f,0xc79a7e,0xeecbb4,0x94694f];
  const man={
-  coat:pool(torso,jacket,PEOPLE,COATS),tails:pool(tails,cloth,PEOPLE,COATS),head:pool(head(),flesh,PEOPLE,SKIN),neck:pool(limb(.05,.054,.1),lit({roughness:.6}),PEOPLE,SKIN),
-  hair:pool(hairOf(.42,-.35),locks,PEOPLE,HAIR),bob:pool(hairOf(.36,-1.05).scale(1.05,1.12,1.04),locks,PEOPLE,HAIR),
-  thigh:pool(limb(.088,.064,.44),cloth,PEOPLE*2,twice(LEGS)),shin:pool(limb(.063,.05,.42),cloth,PEOPLE*2,twice(LEGS)),
-  shoe:pool(sculpt([14,10],(x,y,z)=>[x*.046*(1-.15*Math.max(0,-z)),Math.max(-.035,y*(z>0?.045:.06)),z*.135]),dark,PEOPLE*2),
-  arm:pool(limb(.06,.047,.28),cloth,PEOPLE*2,twice(COATS)),fore:pool(limb(.046,.038,.24),cloth,PEOPLE*2,twice(COATS)),
-  hand:pool(hand(),lit({roughness:.6}),PEOPLE*2,twice(SKIN)),
-  pack:pool(new RoundedBoxGeometry(.3,.42,.15,3,.05),cloth,PEOPLE,[0x20242c,0x5a4632,0x3a4a3a]),
+  pack:pool(new RoundedBoxGeometry(.3,.42,.15,3,.05),lit({roughness:.85}),PEOPLE,[0x20242c,0x5a4632,0x3a4a3a]),
   umbrella:pool(dome,canopy,PEOPLE,[0x1a1d24,0xb8c4c8,0x99243a,0x1f5566,0x15171b,0xc6a23a]),stick:pool(new THREE.CylinderGeometry(.009,.009,.95,5),dark,PEOPLE),
  };
- for(const mesh of [man.shoe,man.fore,man.stick,car.hubs])mesh.layers.set(DETAIL);
+ for(const mesh of [man.stick,car.hubs])mesh.layers.set(DETAIL);
 
  // Rain streaks live in a box that wraps around the camera and pick up the neon volume.
  const drops=new THREE.InstancedBufferGeometry();
@@ -147,20 +139,13 @@ export function life({scene,cam,world}){
    const x=s*(188+((((i>>4)*36+i%16*7.3+d*time*speed)%span)+span)%span),row=(i%4<2?1:-1)*lane,ahead=x-cam.position.x,aside=row-cam.position.z;
    // Walkers step around the player instead of through the camera.
    const z=row+(aside<0?-1:1)*Math.max(0,1.15-Math.abs(aside))*Math.exp(-ahead*ahead/3),y=groundY(x,z);
-   if(Math.hypot(x-cam.position.x,z-cam.position.z)>120){for(const key in man)for(let k=0;k<man[key].count/PEOPLE;k++)man[key].setMatrixAt(i*man[key].count/PEOPLE+k,hidden);continue}
-   const phase=time*speed*4.4+i*1.7,tall=.93+.12*((i*3%7)/7),open=i%5!==0,bob=Math.abs(Math.cos(phase))*.025;
+   for(const key in man)man[key].setMatrixAt(i,hidden);
+   if(Math.hypot(x-cam.position.x,z-cam.position.z)>110)continue;
+   const look=walkers[i],tall=(look.sex==='he'?1:.94)*(.96+.09*look.seed),phase=time*speed/tall*4.5+i*1.7,rainy=U.uWet.value*U.uFall.value>.4&&i%5!==0,bob=-.018+.018*Math.cos(phase*2);
    face(x,y,z,d*s>0?Math.PI/2:-Math.PI/2);base.scale(size.set(tall,tall,tall));
-   place(man.coat,i,0,.93+bob,0);place(man.head,i,0,1.645+bob,.022,1.1,1.08,1.1);place(man.neck,i,0,1.58+bob,.004);
-   for(const [key,on] of [['tails',i%3===0],['hair',i%5<3],['bob',i%5>2],['pack',i%4===1]])if(on)place(man[key],i,0,(key==='tails'?.93:key==='pack'?1.24:1.645)+bob,key==='pack'?-.19:key==='tails'?0:.022,...(key==='hair'||key==='bob'?[1.1,1.08,1.1]:[]));else man[key].setMatrixAt(i,hidden);
-   for(let k=0;k<2;k++){
-    const e=k?1:-1,swing=Math.sin(phase+k*Math.PI)*.5,knee=.12+Math.max(0,Math.cos(phase+k*Math.PI))*.75,hip=.9+bob,ky=hip-.44*Math.cos(swing),kz=.44*Math.sin(swing),lower=swing-knee;
-    place(man.thigh,i*2+k,e*.085,hip,0,1,1,1,-swing);place(man.shin,i*2+k,e*.085,ky,kz,1,1,1,-lower);
-    place(man.shoe,i*2+k,e*.085,ky-.43*Math.cos(lower)-.015,kz+.43*Math.sin(lower)+.045,1,1,1,-lower*.6);
-    const hold=open&&k===1,raise=hold?.55:-swing*.75,bend=hold?1.5:.3,ex=.28*Math.sin(raise),ey=1.385+bob-.28*Math.cos(raise),wrist=raise+bend;
-    place(man.arm,i*2+k,e*.205,1.385+bob,0,1,1,1,-raise);place(man.fore,i*2+k,e*.215,ey,ex,1,1,1,-wrist);place(man.hand,i*2+k,e*.215,ey-.28*Math.cos(wrist),ex+.28*Math.sin(wrist),1,1,1,-wrist);
-   }
-   if(open&&U.uWet.value*U.uFall.value>.4){place(man.umbrella,i,.13,2.16+bob,.1,1,1,1,.06,-.08);place(man.stick,i,.19,1.72+bob,.22,1,1,1,-.25,.1)}
-   else{man.umbrella.setMatrixAt(i,hidden);man.stick.setMatrixAt(i,hidden)}
+   world.people.put(look,base.clone(),[phase%(Math.PI*2),1,Number(rainy),0]);
+   if(i%4===1)place(man.pack,i,0,1.22+bob,-.19);
+   if(rainy){place(man.umbrella,i,.13,2.16+bob,.1,1,1,1,.06,-.08);place(man.stick,i,.17,1.72+bob,.28,1,1,1,-.25,.1)}
   }
   for(const mesh of moving)mesh.instanceMatrix.needsUpdate=true;
  }

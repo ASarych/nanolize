@@ -1,8 +1,8 @@
 // Draws the objects of objects.mjs: shared materials, instanced batches, sign lettering, facade shader and the baked neon light.
 import * as THREE from 'three';
 import {SURFACE} from './surface.mjs';
-import {FURNITURE,interior,CEILING,REACH,PLAIN,BARE,PRINT,CLOTH,SKIN} from './interior.mjs';
-import {FACE,FABRIC} from './body.mjs';
+import {FURNITURE,interior,CEILING,REACH,PLAIN,BARE,PRINT} from './interior.mjs';
+import {crowd} from './crowd.mjs';
 import {PROPS,WINDOWS} from './props.mjs';
 
 export const STREET=9.28, WALK=9.42, DETAIL=5, GROUND=4.2, STOREY=3.4;
@@ -22,13 +22,13 @@ vec3 neon(vec3 p){vec3 q=(vec3(abs(p.x),p.yz)-vec3(${VOL.min}))/vec3(${VOL.size}
  return any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))?vec3(0.):texture(uVol,q).rgb*uNeon;}`;
 
 // With mirrored:true everything is drawn twice, at x and -x; one light volume serves both halves.
-export function kit({scene,skins,mirrored=false,reach=REACH}){
+export function kit({scene,skins,figures,mirrored=false,reach=REACH}){
  const U={...skins,uLook:{value:null},uVol:{value:null},uTime:{value:0},uWet:{value:1},uFall:{value:1},uOpen:{value:0},uNeon:{value:1},uRef:{value:null},uRefM:{value:new THREE.Matrix4()},uRefOn:{value:0}};
  const lights=[], obstacles=[], lamps=[], chunks=[], things=[], root=new THREE.Group();
  scene.add(root);
 
  // Every opaque material samples the baked neon volume for coloured diffuse and glossy light.
- const lit=(options,{vertex='',begin='',header='',color='',normal='',rough='',emissive='',end='',wear=null,crisp=false}={})=>{
+ const lit=(options,{vertex='',normalVertex='',begin='',header='',color='',normal='',rough='',emissive='',end='',wear=null,crisp=false}={})=>{
   const material=new THREE.MeshStandardMaterial(options);
   material.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,U);
@@ -37,7 +37,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
     if(!shader[stage].includes(tag))throw Error('Missing shader chunk '+chunk);
     shader[stage]=shader[stage].replace(tag,before?text+'\n'+tag:tag+'\n'+text);
    }};
-   inject('vertexShader',[['common','varying vec3 vP;'+vertex],['begin_vertex',begin],['project_vertex',`
+   inject('vertexShader',[['common','varying vec3 vP;'+vertex],['beginnormal_vertex',normalVertex],['begin_vertex',begin],['project_vertex',`
     vec4 worldP=vec4(transformed,1.);
     #ifdef USE_INSTANCING
      worldP=instanceMatrix*worldP;
@@ -56,7 +56,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
     irradiance+=facing*PI*mix(.4,1.5,smoothstep(.3,.8,share));
     radiance+=neon(vP+reflect(normalize(vP-cameraPosition),worldN)*2.6)*(1.-.6*material.roughness);`],['opaque_fragment',end,true]]);
   };
-  material.customProgramCacheKey=()=>[wear,crisp,vertex,begin,color,normal,rough,emissive,end].join();
+  material.customProgramCacheKey=()=>[wear,crisp,vertex,normalVertex,begin,color,normal,rough,emissive,end].join();
   return material;
  };
 
@@ -81,8 +81,8 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
 
  // Furniture works anywhere: a room lights it from its ceiling, outdoors it takes the street light.
  const inside=interior(U,NOISE), local={vertex:'varying vec3 vL;',begin:'vL=position;',header:'varying vec3 vL;'};
- const dressed={[SKIN]:lit({roughness:.5},{...local,color:`{${FACE}}`}),[CLOTH]:lit({roughness:.8,side:THREE.DoubleSide},{...local,color:`{${FABRIC}}`})};
- for(const [name,[geometry,surface]] of Object.entries(FURNITURE))KINDS[name]=[geometry,dressed[surface]??modelled,surface];
+ for(const [name,[geometry,surface]] of Object.entries(FURNITURE))KINDS[name]=[geometry,modelled,surface];
+ const people=crowd({scene,lit,U,layer:DETAIL,shapes:figures});
  // Shop glass only adds its reflections to the room behind it.
  KINDS.glass=[new THREE.PlaneGeometry(),lit({color:0x0b1014,roughness:.05,transparent:true,opacity:.1,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor},
   {header:'uniform float uOpen;',end:'{float open=smoothstep(uOpen,uOpen-5.,distance(vP,cameraPosition));outgoingLight*=open;diffuseColor.a*=open;}'})];
@@ -294,7 +294,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
 
  // The pen draws in the frame of the current object. Mirroring conjugates the matrix, so lettering stays readable.
  const F=new THREE.Matrix4(), L=new THREE.Matrix4(), M=new THREE.Matrix4(), Q=new THREE.Quaternion(), E=new THREE.Euler(), A=new THREE.Vector3(), B=new THREE.Vector3(), ONE=new THREE.Vector3(1,1,1), UP=new THREE.Vector3(0,1,0);
- let bins, pools=new Map(), signs, shells, rooms, sets, set=null, room=null, flip=false;
+ let bins, pools=new Map(), signs, shells, rooms, sets, folk, set=null, room=null, flip=false;
  const settle=()=>{M.multiplyMatrices(F,L);if(flip)for(const i of [1,2,4,8,12])M.elements[i]*=-1;return M};
  const add=(kind,color,detail=true)=>{
   settle();
@@ -321,6 +321,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
  const pen={
   rnd:Math.random,range:(a,b)=>a+pen.rnd()*(b-a),pick:list=>list[Math.floor(pen.rnd()*list.length)],plant,foliage,
   at(x,y,z,turn,body){const keep=F.clone();F.multiply(L.compose(A.set(x,y,z),Q.setFromEuler(E.set(0,turn,0)),ONE));body();F.copy(keep)},
+  scale(s,body){const keep=F.clone();F.multiply(L.makeScale(s,s,s));body();F.copy(keep)},
   draw(thing){
    const keep=pen.rnd;pen.rnd=lehmer(thing.seed*48271%2147483647||1);
    pen.at(thing.x,thing.lift,thing.z,thing.turn,()=>{thing.draw(pen);for(const part of thing.parts)pen.draw(part)});pen.rnd=keep;
@@ -334,9 +335,12 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
    rooms.push(px,py,pz,Math.atan2(e[8],e[10]),...hue.map(c=>c*on),width,depth,0,0,0);
    pen.nearby(x,-depth/2,()=>pen.at(x,0,0,0,body));room=null;
   },
-  nearby(x,z,body){set={at:new THREE.Vector3(...spot(x,2,z)),items:[]};sets.push(set);body();set=null}, // Drawn only while the eye is close and looking this way.
+  nearby(x,z,body){set={at:new THREE.Vector3(...spot(x,2,z)),items:[],people:[]};sets.push(set);body();set=null}, // Drawn only while the eye is close and looking this way.
   light(x,y,z,color,power,radius=11){if(room===null&&!flip)lights.push([...spot(x,y,z),...color.map(c=>c*power*1.7),radius])},
   lamp(x,y,z){if(room===null)lamps.push(spot(x,y,z))}, // A place for one of the shadow-casting spots.
+  person(look,pose){ // Stands at the origin of the current object, looking along +z.
+   L.identity();const matrix=settle().clone(),k=room===null?null:rooms.slice(room*12+4,room*12+7).map(c=>c*1.5);(set?set.people:folk).push([look,matrix,pose,k]);
+  },
   label(name,x,y,z,w,h,options){pen.block('label.'+name,x,y,z,w,h,1,0xffffff,options)},
   solid(w,d,x=0,z=0){if(room!==null)return;const [px,,pz]=spot(x,0,z),e=M.elements;obstacles.push([px,pz,w/2,d/2,e[0],e[2]])},
   sign(kind,text,x,y,z,w,h,{color,neon=false,ry=0,power=1,screen=0,glow=1}){
@@ -366,7 +370,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
  // Redraws every object after an edit. Materials stay, so nothing is recompiled.
  function rebuild(){
   for(const mesh of root.children){mesh.dispose();if(mesh.userData.own)mesh.geometry.dispose()}
-  root.clear();bins=new Map();signs=[];shells=[];rooms=[];sets=[];pools.clear();
+  root.clear();bins=new Map();signs=[];shells=[];rooms=[];sets=[];folk=[];pools.clear();
   for(const list of [lights,obstacles,lamps,chunks])list.length=0;
   for(flip of mirrored?[false,true]:[false])for(const thing of things){F.makeTranslation(0,WALK,0);pen.draw(thing)}
   U.uRooms.value?.dispose();U.uRooms.value=new THREE.DataTexture(new Float32Array(rooms.length?rooms:12),3,Math.max(1,rooms.length/12),THREE.RGBAFormat,THREE.FloatType);U.uRooms.value.needsUpdate=true;
@@ -416,7 +420,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
   U.uVol.value?.dispose();U.uVol.value=volume;
  }
  const world={
-  U,lit,reach,KINDS,tint,lamps,chunks,things,root,rebuild,ground:[],
+  U,lit,reach,people,KINDS,tint,lamps,chunks,things,root,rebuild,ground:[],
   add(...list){things.push(...list);return list.length>1?list:list[0]},
   remove(thing){const i=things.indexOf(thing);if(i>=0)things.splice(i,1)},
   blocked:(x,z)=>obstacles.some(([a,b,w,d,c,s])=>{const dx=x-a,dz=z-b;return Math.abs(dx*c+dz*s)<w&&Math.abs(dz*c-dx*s)<d}),
@@ -465,8 +469,10 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
  function furnish(cam){
   for(const mesh of pools.values())mesh.count=0;
   if(cam)frustum.setFromProjectionMatrix(project.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
-  for(const {at,items} of sets){
+  for(const person of folk)people.put(...person);
+  for(const {at,items,people:inside} of sets){
    if(at.distanceTo(eye)>reach+4||cam&&!frustum.intersectsSphere(sphere.set(at,4.2)))continue;
+   for(const person of inside)people.put(...person);
    for(const [mesh,matrix,color] of items){matrix.toArray(mesh.instanceMatrix.array,mesh.count*16);color.toArray(mesh.instanceColor.array,mesh.count++*3)}
   }
   for(const mesh of pools.values()){
@@ -482,7 +488,7 @@ export function kit({scene,skins,mirrored=false,reach=REACH}){
    const [d,[x,y,z]]=sorted[i];
    s.position.set(x,y,z);s.target.position.set(x,STREET,z);s.intensity=150*now.lamp*Math.min(1,Math.max(0,(edge-d)/6));s.shadow.needsUpdate=s.intensity>0&&(odd||!time); // Never hide a light: a new light count recompiles every material.
   });
-  furnish(cam);
+  furnish(cam);people.draw(eye,cam);
   for(const mesh of chunks){sphere.copy(mesh.boundingSphere);mesh.visible=sphere.distanceToPoint(eye)<mesh.userData.reach}
  }
  return world;

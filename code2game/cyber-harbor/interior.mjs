@@ -1,10 +1,9 @@
 // Rooms behind shop windows: furniture shapes and the material that lights them from the ceiling panels of their own room.
 import * as THREE from 'three';
 import {box,rod,hoop,merge,times,one} from './props.mjs';
-import {FACE,FABRIC,FIGURE} from './body.mjs';
 
 export const CEILING=4.15, REACH=28; // Beyond this many metres (kit's reach option) the facade shader paints the room instead.
-export const PLAIN=0, PLANKS=1, TILES=2, PRINT=3, PLASTER=4, SKIN=5, CLOTH=6, GRAIN=7, BARE=8; // BARE shapes have no colours of their own.
+export const PLAIN=0, PLANKS=1, TILES=2, PRINT=3, PLASTER=4, GRAIN=5, BARE=6; // BARE shapes have no colours of their own.
 const WOOD=0x6b4526, PALE=0xa57c4e, DARK=0x23272d, STEEL=0xb4babd;
 
 // A box without its back and underside, which a shelf always hides.
@@ -54,8 +53,6 @@ export const FURNITURE={ // name: [geometry, surface]
  fridge:[merge([[box(.98,2.1,.6,.02),0,1.05,.3,0xd9dcdc],[box(.86,1.5,.02),0,1.1,.59,0xf2f8fa],...[-.45,.45].map(x=>[box(.05,1.62,.06),x,1.1,.62,DARK]),[box(.95,.06,.06),0,1.9,.62,DARK],[box(.95,.06,.06),0,.31,.62,DARK],[box(.02,.5,.03),.4,1.1,.67,STEEL],[box(.9,.1,.02),0,2.0,.605,0x1d5fa8],
   ...times(5,row=>[[box(.86,.015,.1),0,.4+row*.3,.63,STEEL],...times(10,c=>{const k=(row*3+(c>>1))%8,tall=row<3;return [[rod(.03,tall?.17:.11,8),-.38+c*.084,.41+row*.3+(tall?.085:.055),.64,PACKS[k]],[rod(.0305,.04,8),-.38+c*.084,.47+row*.3,.6405,0xeee8d8],...(tall?[[rod(.012,.05,6),-.38+c*.084,.6+row*.3,.64,STEEL]]:[])]})])]),PLAIN],
  pendant:[merge([[rod(.006,1.6,4),0,.95,0,0x111315],[new THREE.CylinderGeometry(.03,.2,.15,18,1,true),0,.085,0,0x27433c],[rod(.035,.06,10),0,.17,0,0x27433c]]),PLAIN], // The shade's rim is at the origin.
- cap:[merge([[rod(.098,.09,18),0,.02,0],[new THREE.SphereGeometry(.112,16,8,0,Math.PI*2,0,Math.PI/2).scale(1,.6,1),0,.06,0]]),PLAIN], // Cook's cap.
- ...FIGURE(merge,{SKIN,CLOTH,PLAIN}),
 };
 
 // Room lookup, three texels each: origin and turn, light colour and width, depth.
@@ -64,7 +61,7 @@ export function interior(U,noise){
  U.uRooms={value:null};
  return (style,map=null)=>{
   const key=style+(map?.uuid??'');
-  if(!cache.has(key))cache.set(key,new THREE.ShaderMaterial({uniforms:map?{...U,uPrint:{value:map}}:U,vertexColors:![PLANKS,PLASTER,TILES,PRINT,BARE].includes(style),side:[PLAIN,CLOTH,BARE].includes(style)?THREE.DoubleSide:THREE.FrontSide,
+  if(!cache.has(key))cache.set(key,new THREE.ShaderMaterial({uniforms:map?{...U,uPrint:{value:map}}:U,vertexColors:![PLANKS,PLASTER,TILES,PRINT,BARE].includes(style),side:[PLAIN,BARE].includes(style)?THREE.DoubleSide:THREE.FrontSide,
    vertexShader:`uniform sampler2D uRooms;varying vec3 vL,vTint,vIn,vEye,vN;varying vec4 vLamp;varying float vDeep;varying vec2 vUv;
     void main(){mat4 m=instanceMatrix;int id=int(m[0][3]+.5);m[0][3]=0.; // The spare matrix cell carries the room number.
      vec4 a=texelFetch(uRooms,ivec2(0,id),0);vLamp=texelFetch(uRooms,ivec2(1,id),0);vDeep=texelFetch(uRooms,ivec2(2,id),0).x;
@@ -100,10 +97,6 @@ export function interior(U,noise){
       diffuseColor.rgb*=.72+.5*noise(vec2(w.x*3.,w.y*46.))*(.6+.6*noise(w*vec2(7.,2.)));gloss=.3;
      #elif STYLE==${PRINT}
       vec4 ink=texture2D(uPrint,vUv);if(ink.a<.35)discard;diffuseColor.rgb*=ink.rgb;
-     #elif STYLE==${SKIN}
-      {${FACE}}
-     #elif STYLE==${CLOTH}
-      {vec3 vP=vIn;${FABRIC}}
      #endif
      vec3 V=normalize(vEye-vIn),e=vec3(.2),shine=vec3(0.);
      for(int i=0;i<4;i++){ // The four ceiling panels.

@@ -4,6 +4,7 @@
 import {WINDOWS} from './props.mjs';
 import {GROUND,STOREY,bays,lehmer} from './kit.mjs';
 import {CEILING} from './interior.mjs';
+import {dressUp} from './crowd.mjs';
 
 const defaultsOf=type=>type===Function.prototype?{}:{...defaultsOf(Object.getPrototypeOf(type)),...(Object.hasOwn(type,'defaults')?type.defaults:{})};
 const WARM=[5,3.7,2.3], SASH=['sash','ribbon','tall','slider'];
@@ -48,7 +49,7 @@ export class Shop extends Thing{
    if(d>4.5||!this.counter){const s=tone>.5?1:-1;put(new Table({x:s*(w/2-.75),z:-.95,dressing:'dishes'}),34);for(const k of [-1,1])put(new Chair({x:s*(w/2-.75)+k*.62,z:-.95,turn:-k*Math.PI/2}),35+k)}
   }
   if(this.counter){put(new Counter({z:-back,width:w*.72}),40);put(new Till({x:w*(.3*tone-.15)+.5,y:1.03,z:-back}),41);if(goods==='diner')for(const k of [-1,1])put(new Dishes({x:k*w*.24,y:1.03,z:.12-back}),42+k)}
-  if(this.clerk)put(new Person({x:w*(.3*tone-.15),z:-back-.55,apron:true,cap:goods==='diner'}),50+Math.floor(tone*40));
+  if(this.clerk)put(new Person({x:w*(.3*tone-.15),z:-back-.55,apron:true,busy:true,top:'shirt',cap:goods==='diner'}),50+Math.floor(tone*40));
   if(this.lamps)for(let k=0,n=Math.max(1,Math.round(w/1.3));k<n;k++)put(new Pendant({x:(k-(n-1)/2)*1.3,z:-back}),45);
   for(const part of this.parts)pen.draw(part);
  }
@@ -261,18 +262,11 @@ export class Stool extends Thing{static defaults={color:0xffffff};draw(pen){pen.
 export class Till extends Thing{draw(pen){pen.block('till',0,0,0,1,1,1,0xffffff,{ry:Math.PI})}}
 export class Dishes extends Thing{draw(pen){pen.block('dishes',0,0,0,1,1,1,0xffffff)}}
 export class Pendant extends Thing{static defaults={y:2.42};draw(pen){pen.block('pendant',0,0,0,1,1,1,0xffffff);pen.block('bulb',0,0,0,.2,.03,.2,[4,3,1.8])}}
-export class Person extends Thing{ // Looks along +z.
- static defaults={apron:false,cap:false,shirt:null,skin:null,hair:null};
+export class Person extends Thing{ // Looks along +z. Anything left open is chosen at random: sex he/she, top jacket/puffer/hoodie/trench/coat/blouse/shirt, hair crop/parted/bob/long/tail, colours skin/top/legs/hair.
+ static defaults={sex:null,top:null,hair:null,cap:false,apron:false,busy:false,tall:null,colors:null};
  draw(pen){
-  const shirt=this.shirt??pen.pick([0xc9c4b6,0x2b3a52,0x6e2a26,0x4e5b46,0x8b8f96]),skin=this.skin??pen.pick([0xe0b89f,0xc79a7e,0xeecbb4,0x94694f]),hair=this.hair??pen.pick([0x0d0c0e,0x1e1613,0x3c2618,0x2a2a2e]),nod=pen.range(-.05,.1);
-  pen.block('coat',0,.93,0,1,1,1,shirt);pen.block('neck',0,1.58,.004,1,1,1,skin);pen.block('head',0,1.645,.022,1.1,1.08,1.1,skin,{pitch:nod});
-  if(this.cap){pen.block('cap',0,1.7,.0,1,1,1,0xe9e6dc,{pitch:nod})}else pen.block(pen.rnd()<.5?'hair':'bob',0,1.645,.022,1.1,1.08,1.1,hair,{pitch:nod});
-  if(this.apron){pen.block('apron',0,.93,.003,1,1,1,0x1f3a33);for(const s of [-1,1])pen.seg([s*.095,1.32,.135],[s*.07,1.475,.06],.02,0x1f3a33)}
-  for(const s of [-1,1]){
-   const raise=pen.range(.1,.4),wrist=raise+pen.range(.7,1.1),y=1.385-.28*Math.cos(raise),z=.28*Math.sin(raise);
-   pen.block('arm',s*.205,1.385,0,1,1,1,shirt,{pitch:-raise});pen.block('fore',s*.212,y,z,1,1,1,shirt,{pitch:-wrist});pen.block('hand',s*.212,y-.28*Math.cos(wrist),z+.28*Math.sin(wrist),1,1,1,skin,{pitch:-wrist});
-   pen.block('leg',s*.085,.9,0,1,1,1,0x1d2230);pen.block('shoe',s*.085,.045,.05,1,1,1,0x15171c);
-  }
+  const look=dressUp(pen.rnd,{sex:this.sex,top:this.top,hair:this.hair,cap:this.cap,apron:this.apron,colors:this.colors??{}}),tall=this.tall??(look.sex==='he'?1:.94)*pen.range(.96,1.05);
+  pen.scale(tall,()=>pen.person(look,[pen.rnd()*6,0,0,Number(this.busy)]));
  }
 }
 

@@ -25,7 +25,7 @@
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {surfaces} from './surface.mjs';
+import {surfaces} from './surface.mjs';import {figures} from './crowd.mjs';
 import {kit,WALK} from './kit.mjs';
 import {wetGround} from './city.mjs';
 import {surroundings,view} from './view.mjs';
@@ -36,7 +36,7 @@ addEventListener('unhandledrejection',e=>{$('status').hidden=false;$('status').t
 const rdr=new THREE.WebGLRenderer({antialias:false}), scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(42,1,.1,2000);
 main.append(rdr.domElement);
 rdr.shadowMap.enabled=true;rdr.shadowMap.type=THREE.PCFSoftShadowMap;
-const world=kit({scene,skins:await surfaces(),reach:90}), X=290;
+const world=kit({scene,skins:await surfaces(),figures:await figures(),reach:90}), X=290;
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(160,160).rotateX(-Math.PI/2),wetGround(world.lit));
 ground.position.set(X,WALK,0);ground.receiveShadow=true;scene.add(ground);world.ground.push(ground);
 for(const x of [-17,17])world.add(new objects.StreetLamp({x:X+x,z:3,turn:-Math.sign(x)*Math.PI/2}));
