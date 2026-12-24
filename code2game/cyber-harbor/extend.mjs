@@ -251,4 +251,16 @@ replace('cam.position.copy(p);cam.lookAt(l);mir.position.set(p.x,-p.y,p.z);mir.l
 replace('fade.material.opacity=max(1-t/.5,(t-11.4)/.6,0)','fade.material.opacity=interactive?0:max(1-t/.5,(t-11.4)/.6,0);if(interactive)caps.forEach(c=>c.material.opacity=0)');
 code+=`\nif(new URLSearchParams(location.search).has('play')){\n const film=await window.initFilm(innerWidth,innerHeight,true),start=performance.now();\n function frame(now){film.draw((now-start)/1000%12);requestAnimationFrame(frame)}\n requestAnimationFrame(frame);\n}\n`;
 replace('rdr.setRenderTarget(rt);rdr.render(scene,mir);','rdr.setRenderTarget(rt);rdr.render(scene,mir);if(interactive)reflectStreet();');
+replace(' const BOX=new THREE.BoxGeometry()',` let present=()=>rdr.render(scene,cam);
+ if(interactive){
+  const hdr=new THREE.WebGLRenderTarget(W,H,{type:THREE.HalfFloatType});
+  const post=new THREE.Scene(),screen=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  const mat=new THREE.ShaderMaterial({uniforms:{image:{value:hdr.texture},pixel:{value:new THREE.Vector2(1/W,1/H)}},
+   vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+   fragmentShader:'uniform sampler2D image;uniform vec2 pixel;varying vec2 v;void main(){vec3 c=texture2D(image,v).rgb,b=vec3(0.);for(int i=0;i<8;i++){float a=float(i)*.785398;vec2 d=vec2(cos(a),sin(a))*pixel;for(int j=1;j<=3;j++){vec3 q=texture2D(image,v+d*float(j*j)*3.).rgb;b+=max(q-vec3(.65),vec3(0.));}}c+=b*.018;c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}'});
+  post.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),mat));
+  present=()=>{rdr.setRenderTarget(hdr);rdr.render(scene,cam);rdr.setRenderTarget(null);rdr.render(post,screen)};
+ }
+ const BOX=new THREE.BoxGeometry()`);
+replace('rdr.setRenderTarget(null);rdr.render(scene,cam)','rdr.setRenderTarget(null);present()');
 process.stdout.write(code);
