@@ -1,7 +1,5 @@
 name: Cyber Harbor smoke
 on:
-  push:
-    branches: [code2game]
   workflow_dispatch:
 permissions:
   contents: read
