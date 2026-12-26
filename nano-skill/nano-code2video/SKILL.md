@@ -78,6 +78,17 @@ Unless the task prompt **explicitly requests** them, omit all outer scaffolding:
 Spend saved tokens on visible craft inside shared helpers and table rows: at `720p`, keep titles/captions `>= 40 px` with
 high contrast, clear title & end cards, persistent beat/section cues, and smooth camera motion, grading, AA, or glow.
 
+**Relief is geometry; textures carry color** (3D scenes and games). Never paint relief on a flat surface:
+- **Build what has depth**: masonry and its joints, chipped edges, roof tiles, planks, cobbles, moldings, and folds are
+  real shapes with their own silhouette, shadow, and parallax. One seeded generator (`courses` → stone → instances)
+  covers walls, vaults, and floors in fewer tokens than a shader that fakes them.
+- **Texture only what lies flat**: color, stains, soot, wetness, roughness, and grain too fine to cast a visible shadow at
+  the closest camera (about `1–2 mm` at arm's length). Normal/bump maps and painted shadows stop at that grain.
+- **Save by distance, not by faking**: share meshes between instances and lower detail with distance from the *camera*;
+  flat stand-ins only where the missing relief is under a pixel.
+- **Check both ends**: one far frame (volume reads) and one close frame under raking light (crisp edges, near-uniform tone
+  per stone, no soft blotches), compared with a photograph.
+
 ## 5. Low-Turn Workflow & Deterministic Verification
 
 In multi-turn trajectories, **95%+ of total tokens come from `turns × context_size`**, not code output:
