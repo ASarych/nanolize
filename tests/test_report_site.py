@@ -6,6 +6,7 @@ import contextlib
 import copy
 import csv
 import hashlib
+import importlib.util
 import io
 import json
 import re
@@ -115,6 +116,40 @@ class ReportSiteTests(unittest.TestCase):
         self.assertEqual(_check_coverage(plan, records), {
             "passed": 2, "failed": 3, "not_run": 2, "inconclusive": 1, "out_of_scope": 3,
         })
+
+    def test_check_coverage_counts_a_check_without_an_executed_case_as_inconclusive(self):
+        skipped = {"passed": 0, "failed": 0, "errors": 0, "skipped": 2, "executed": 0}
+        ran = {"passed": 3, "failed": 0, "errors": 0, "skipped": 2, "executed": 3}
+        both = {"baseline_status": "passed", "candidate_status": "passed", "baseline_cases": skipped, "candidate_cases": skipped}
+        records = {
+            "all-skipped": {**both, "status": "passed"},
+            "all-skipped-exit-status": {**both, "status": "unverified", "not_criterion": "unstable_output_on_original"},
+            "some-skipped": {**both, "status": "passed", "baseline_cases": ran, "candidate_cases": ran},
+            "skipped-on-the-candidate-alone": {**both, "status": "regressed", "baseline_cases": ran},
+            "set-aside": {**both, "status": "preexisting_failure", "baseline_status": "failed", "not_criterion": "failed_on_original"},
+        }
+        self.assertEqual(_check_coverage({"retained": [{"name": name} for name in records]}, records), {
+            "passed": 1, "failed": 1, "not_run": 0, "inconclusive": 2, "out_of_scope": 1,
+        })
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "pytest is not installed")
+    def test_a_pytest_check_that_skips_every_test_is_no_pass_in_the_report(self):
+        # Both runs exit 0 and the comparison passes; no test of "shared" ran on either side.
+        (self.root / "tests/test_shared.py").write_text(
+            "import pytest\n\n\n@pytest.mark.skip(reason='needs a GPU')\ndef test_value():\n    assert False\n")
+        self.manifest["checks"].append({
+            "name": "gpu tests", "capabilities": ["shared"], "compare": "exit", "inputs": ["tests/test_shared.py"],
+            "argv": [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_shared.py"]})
+        verification = self.verify()
+        self.assertEqual({check["name"]: check["status"] for check in verification["checks"]},
+                         {"value": "passed", "gpu tests": "passed"})
+        report = build_report_data(self.root, verification, mapping=self.mapping)
+        self.assertEqual(report["summary"]["check_coverage"], {
+            "passed": 1, "failed": 0, "not_run": 0, "inconclusive": 1, "out_of_scope": 0,
+        })
+        shared = next(node["validation"] for node in report["nodes"] if node["id"] == "shared")
+        self.assertEqual((shared["status"], shared["evidence"]["direct"]),
+                         ("unknown", {"total": 1, "passed": 0, "failed": 0, "inconclusive": 1}))
 
     def test_token_report_counts_global_configuration_and_keeps_module_source_separate(self):
         (self.root / "settings.toml").write_text("mode = 'old'\n")
@@ -1463,7 +1498,7 @@ class ReportSiteTests(unittest.TestCase):
         # The page says in a few plain words why a claim of the project is not measured (report.js, claimReasons):
         # the codes are the contract's own list, each with its words and none besides.
         from nanolize import performance
-        script = (Path(__file__).resolve().parents[1] / "src" / "nanolize" / "assets" / "report.js").read_text(encoding="utf-8")
+        script = (Path(__file__).resolve().parents[1] / "nanolize" / "assets" / "report.js").read_text(encoding="utf-8")
         worded = re.search(r"const claimReasons = \{(.*?)\};", script, re.S).group(1)
         self.assertEqual(sorted(re.findall(r'\b([a-z_]+):"', worded)), sorted(performance.NOT_MEASURED))
 

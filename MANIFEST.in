@@ -1,12 +1,13 @@
 include LICENSE README.md AGENTS.md mcp_config.json package.json
-recursive-include src/skills *.md *.yaml
-recursive-include nano-skill *.md *.cjs *.yaml
+recursive-include nanolize/skills *.md *.yaml
+recursive-include nano-skill *.md
+include nano-code2video/README.md
+recursive-include nano-code2video/skill *.md *.cjs *.yaml
 recursive-include .antigravity-plugin *.json
 recursive-include .pi *.ts
 recursive-include .claude-plugin *.json
 recursive-include .codex-plugin *.json
 recursive-include scripts *.py
 recursive-include docs *.md *.png *.html *.py *.json *.jsonl *.yaml *.cpp *.c *.h *.sh *.gif *.mjs *.svg *.woff2 *.txt .gitignore
-include SECURITY.md CONTRIBUTING.md
 include .agents/plugins/marketplace.json
 recursive-include tests *.py *.cjs *.mjs *.json *.strace
